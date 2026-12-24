@@ -26,7 +26,7 @@ public final class Threshold {
 
     public static void report(Throwable t) {
         long now = System.currentTimeMillis();
-        if (now - told < 5000) return;
+        if (Math.abs(now - told) < 5000) return;
         told = now;
         System.err.println("[Paradox] a step failed");
         t.printStackTrace();
@@ -149,7 +149,7 @@ public final class Threshold {
     private static volatile long last;
     private static ServerLevel first;
 
-    private static boolean orphaned() { return System.nanoTime() - last > 1_000_000_000L; }
+    private static boolean orphaned() { return Math.abs(System.nanoTime() - last) > 1_000_000_000L; }
 
     public static void level(Object level) {
         try {
@@ -174,7 +174,7 @@ public final class Threshold {
 
     private static void alone(MinecraftServer server) {
         long now = System.nanoTime();
-        if (now - lone < 40_000_000L) return;
+        if (Math.abs(now - lone) < 40_000_000L) return;
         lone = now;
         try {
             Presence.tick(server);
@@ -184,7 +184,7 @@ public final class Threshold {
     }
 
     public static void pulse(MinecraftServer server) {
-        if (server != null && last != 0 && orphaned() && System.nanoTime() - lone > 45_000_000L) server.execute(() -> {
+        if (server != null && last != 0 && orphaned() && Math.abs(System.nanoTime() - lone) > 45_000_000L) server.execute(() -> {
             if (orphaned()) alone(server);
         });
     }

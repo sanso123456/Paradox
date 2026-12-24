@@ -130,7 +130,7 @@ final class Ark {
 
     static void guard(BooleanSupplier alive) {
         Keeper k = keeper;
-        if (k == null || k.isAlive() && System.nanoTime() - k.beat < STUCK || !alive.getAsBoolean()) return;
+        if (k == null || k.isAlive() && Math.abs(System.nanoTime() - k.beat) < STUCK || !alive.getAsBoolean()) return;
         k = new Keeper(alive, false);
         keeper = k;
         k.start();

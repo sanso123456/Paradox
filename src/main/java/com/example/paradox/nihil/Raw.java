@@ -14,10 +14,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 public final class Raw {
-    private static final sun.misc.Unsafe U;
-    private static final MethodHandles.Lookup ALL;
-    private static final MethodHandle OPEN;
-    private static final MethodHandle OFFSET;
+    @Keep private static sun.misc.Unsafe U;
+    @Keep private static MethodHandles.Lookup ALL;
+    @Keep private static MethodHandle OPEN;
+    @Keep private static MethodHandle OFFSET;
     @Keep private static Field[] NONE = new Field[0];
     @Keep private static Map<Class<?>, Object> FIELDS = new ConcurrentHashMap<>();
     @Keep private static Map<Field, Object> SLOTS = new ConcurrentHashMap<>();

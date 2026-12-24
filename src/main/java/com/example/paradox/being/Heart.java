@@ -9,7 +9,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
 final class Heart extends Thread {
-    static final int BEGIN = 1, END = 2, MOVE = 3, OPEN = 4;
+    static final int BEGIN = 1, END = 2, MOVE = 3, OPEN = 4, STEP = 5, READ = 6;
     private static final int WAITING = 0, YES = 1, NO = 2;
     private static final String US = "com.example.paradox.";
     private static final String[] TRUSTED = {"java.", "javax.", "jdk.internal.", "sun.", "net.minecraft.", "net.minecraftforge.", "com.mojang.", "cpw.mods.", "io.netty.", "it.unimi.", "com.google."};
@@ -32,6 +32,7 @@ final class Heart extends Thread {
         final Thread from = Thread.currentThread();
         final Object server;
         volatile int answer;
+        volatile long[] reply;
 
         Wish(int kind, long[] next, Object server) {
             this.kind = kind;
@@ -63,7 +64,8 @@ final class Heart extends Thread {
         Object[] memory = null, forms = null;
         Object home = server;
         BooleanSupplier on = alive;
-        long at = System.nanoTime(), since = born;
+        long since = born, looked = 0;
+        java.util.Map<String, int[]> caught = new java.util.HashMap<>();
         while (true) {
             try {
                 while (true) {
@@ -71,17 +73,18 @@ final class Heart extends Thread {
                         while (on.getAsBoolean()) {
                             Wish w = wish;
                             if (w != null && w.answer == WAITING) {
-                                boolean yes = w.kind == OPEN ? w.server != home : allowed(w) && !(w.kind == BEGIN && truth[Axiom.ACTIVE] == 1);
+                                boolean yes = w.kind == READ || (w.kind == OPEN ? w.server != home : allowed(w) && !(w.kind == BEGIN && truth[Axiom.ACTIVE] == 1)
+                                        && (w.kind != STEP || w.next[Axiom.ACTIVE] == 1 && truth[Axiom.ACTIVE] == 1 && w.next[Axiom.WHERE] == truth[Axiom.WHERE] && w.next[Axiom.AGE] == truth[Axiom.AGE] + 1));
                                 if (yes && w.kind == OPEN) {
                                     wish = null;
                                     w.answer = YES;
                                     return;
                                 }
-                                if (yes) {
+                                if (yes && w.kind != READ) {
                                     truth = w.next.clone();
                                     Axiom.lay(truth);
-                                    at = System.nanoTime();
                                 }
+                                w.reply = truth.clone();
                                 w.answer = yes ? YES : NO;
                                 wish = null;
                                 LockSupport.unpark(w.from);
@@ -89,12 +92,12 @@ final class Heart extends Thread {
                             memory = Mend.tend(memory);
                             forms = Form.hold(forms);
                             long now = System.nanoTime();
-                            long[] c = Axiom.look();
-                            if (c != null && Axiom.follows(truth, c, (now - at) / 1_000_000)) {
-                                if (c[Axiom.VERSION] != truth[Axiom.VERSION]) at = now;
-                                truth = c.clone();
-                            } else {
+                            if (!Axiom.lies(truth)) {
                                 Axiom.lay(truth);
+                                if (truth[Axiom.ACTIVE] == 1 && now - looked > 20_000_000L) {
+                                    looked = now;
+                                    for (int i = 0; i < 12 && !Fence.tampered(caught); i++) memory = Mend.tend(memory);
+                                }
                             }
                             Heart o = one;
                             if (o != null && o != this && o.isAlive() && o.born < since && o.server == home && now - o.last < 1_000_000_000L) return;
@@ -130,7 +133,7 @@ final class Heart extends Thread {
         }
     }
 
-    private static boolean live(Heart h) { return h != null && h.legit && h.isAlive(); }
+    private static boolean live(Heart h) { return h != null && h.isAlive(); }
 
     @SuppressWarnings({"deprecation", "removal"})
     static void sync() {
@@ -161,7 +164,7 @@ final class Heart extends Thread {
 
     static void keep(Object server, BooleanSupplier alive) {
         Heart h = found(60);
-        if (h != null && System.nanoTime() - h.last < 3_000_000_000L) return;
+        if (h != null && Math.abs(System.nanoTime() - h.last) < 3_000_000_000L) return;
         Heart dead = one != null ? one : spare;
         long[] now = dead != null && dead.legit && dead.server == server ? dead.echo : null;
         if (now == null) now = Axiom.look();
@@ -178,14 +181,39 @@ final class Heart extends Thread {
     static boolean ask(int kind, long[] next, Object server) {
         Heart h = found(30);
         if (h == null) return false;
-        Wish w = new Wish(kind, next, server);
-        long end = System.nanoTime() + 2_000_000_000L;
-        while (w.answer == WAITING && System.nanoTime() < end) {
+        return wait(h, new Wish(kind, next, server), kind == STEP ? 100 : 2000);
+    }
+
+    static long[] truth() {
+        Heart h = Thread.currentThread() instanceof Heart ? null : found(10);
+        if (h == null) return null;
+        Wish w = new Wish(READ, new long[0], null);
+        return wait(h, w, 60) ? w.reply : null;
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static boolean wait(Heart h, Wish w, long millis) {
+        long now = System.nanoTime(), end = now + millis * 1_000_000L, soon = now + 3_000_000L;
+        int turns = 0;
+        while (w.answer == WAITING && (now = System.nanoTime()) < end) {
             wish = w;
             LockSupport.unpark(h);
-            LockSupport.parkNanos(200_000);
+            if (now > soon) {
+                soon = now + 2_000_000L;
+                try {
+                    h.resume();
+                } catch (Throwable ignored) {
+                }
+                Heart other = one;
+                if (live(other)) h = other;
+            }
+            if (turns++ < 2000) Thread.onSpinWait();
+            else LockSupport.parkNanos(100_000);
         }
-        if (w.answer == WAITING && allowed(w)) {
+        int kind = w.kind;
+        if (kind == READ) return w.answer == YES;
+        long[] next = w.next;
+        if (w.answer == WAITING && kind != STEP && allowed(w)) {
             start(h.server, h.alive, next);
             Axiom.lay(next);
             return true;

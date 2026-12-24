@@ -99,17 +99,22 @@ public final class Axiom {
         });
     }
 
-    static boolean follows(long[] t, long[] c, long millis) {
-        if (Arrays.equals(t, c)) return true;
-        long n = c[VERSION] - t[VERSION], d = c[AGE] - t[AGE];
-        if (n <= 0 || n > 1 << 20 || c[ACTIVE] != t[ACTIVE] || c[ACTIVE] != 1 || c[WHERE] != t[WHERE]) return false;
-        if (d < 0 || d > 200 + millis) return false;
-        double x = d(c[X]) - d(t[X]), y = d(c[Y]) - d(t[Y]), z = d(c[Z]) - d(t[Z]);
-        return Math.sqrt(x * x + y * y + z * z) <= 0.4 * d + 1.0E-9;
+    static boolean lies(long[] t) {
+        long[] a = here, c = Mend.being();
+        byte[] b = there;
+        return a != null && Arrays.equals(a, t) && c != null && Arrays.equals(c, t) && b != null && Arrays.equals(b, pack(t));
+    }
+
+    private static volatile double[] aim;
+
+    public static View sure() {
+        long[] v = Heart.truth();
+        return v == null || v.length != N ? view() : show(v);
     }
 
     private static long[] next(java.util.function.Consumer<long[]> how) {
-        long[] now = read();
+        long[] now = Heart.truth();
+        if (now == null) now = read();
         long[] v = now == null ? new long[N] : now.clone();
         how.accept(v);
         v[VERSION]++;
@@ -118,7 +123,7 @@ public final class Axiom {
     }
 
     private static void change(java.util.function.Consumer<long[]> how) {
-        if (!Origin.calledBy(Axiom.class)) return;
+        if (!Origin.calledBy(Axiom.class) || !active()) return;
         alone(() -> {
             long[] v = next(how);
             here = v;
@@ -181,24 +186,25 @@ public final class Axiom {
     public static void step(double x, double y, double z) {
         if (!Origin.calledBy(Presence.class)) return;
         boolean somewhere = finite(x, y, z);
-        change(v -> {
+        double[] to = aim;
+        aim = null;
+        java.util.function.Consumer<long[]> how = v -> {
             v[AGE]++;
             if (somewhere) place(v, x, y, z);
-        });
-        if (age() % 20 == 1) save();
+            if (to == null || to.length != 3) return;
+            v[AIM_X] = Double.doubleToLongBits(to[0]);
+            v[AIM_Y] = Double.doubleToLongBits(to[1]);
+            v[AIM_Z] = Double.doubleToLongBits(to[2]);
+            v[HIT] = v[AGE];
+        };
+        long[] v = next(how);
+        if (!Heart.ask(Heart.STEP, v, null)) change(how);
+        if (v[AGE] % 20 == 1) save();
     }
 
     public static void settle() { Heart.sync(); }
 
-    public static void struckAt(double x, double y, double z) {
-        if (!Origin.calledBy(Presence.class)) return;
-        change(v -> {
-            v[AIM_X] = Double.doubleToLongBits(x);
-            v[AIM_Y] = Double.doubleToLongBits(y);
-            v[AIM_Z] = Double.doubleToLongBits(z);
-            v[HIT] = v[AGE];
-        });
-    }
+    public static void struckAt(double x, double y, double z) { aim = new double[]{x, y, z}; }
 
     public static void move(double x, double y, double z, long where) {
         if (!Origin.calledBy(Presence.class)) {
@@ -221,11 +227,12 @@ public final class Axiom {
     public record View(boolean active, long age, double x, double y, double z, long where,
                        double aimX, double aimY, double aimZ, long hit) {}
 
-    @Keep private static View NOTHING = new View(false, 0, 0, 0, 0, 0, 0, 0, 0, Long.MIN_VALUE / 2);
-
     public static View view() {
         long[] v = read();
-        if (v == null) return NOTHING;
+        return v == null ? new View(false, 0, 0, 0, 0, 0, 0, 0, 0, Long.MIN_VALUE / 2) : show(v);
+    }
+
+    private static View show(long[] v) {
         return new View(v[ACTIVE] == 1, v[AGE], d(v[X]), d(v[Y]), d(v[Z]), v[WHERE], d(v[AIM_X]), d(v[AIM_Y]), d(v[AIM_Z]), v[HIT]);
     }
 

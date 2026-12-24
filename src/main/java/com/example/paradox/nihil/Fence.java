@@ -26,7 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.function.BooleanSupplier;
 
 public final class Fence {
-    private static final int COPIES = 3, STRIKES = 3, BEAT = 50, DEEP = 20;
+    private static final int COPIES = 3, STRIKES = 3, CAUGHT_AT = 4, BEAT = 50, DEEP = 20;
 
     @Keep private static java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock();
 
@@ -141,7 +141,7 @@ public final class Fence {
             setPriority(Thread.MAX_PRIORITY);
         }
 
-        boolean well() { return isAlive() && System.nanoTime() - beat < 5_000_000_000L; }
+        boolean well() { return isAlive() && Math.abs(System.nanoTime() - beat) < 5_000_000_000L; }
 
         @Override public void run() {
             for (int n = 0; ward == this && alive.getAsBoolean(); n++) {
@@ -296,6 +296,41 @@ public final class Fence {
         Class<?> who = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
                 .walk(s -> s.<Class<?>>map(StackWalker.StackFrame::getDeclaringClass).filter(Origin::foreign).findFirst().orElse(null));
         if (who != null && active && DARED.merge(Origin.family(who), 1, Integer::sum) >= STRIKES) seal(who);
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    public static boolean tampered(Map<String, int[]> caught) {
+        try {
+            if (!active || !Origin.calledByUs()) return true;
+            for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                if (e.getKey() == Thread.currentThread() || e.getKey().getState() != Thread.State.RUNNABLE) continue;
+                boolean hand = false;
+                for (StackTraceElement f : e.getValue()) {
+                    String n = f.getClassName();
+                    boolean ours = n.startsWith("com.example.paradox.");
+                    if (ours || n.startsWith("sun.misc.Unsafe") || n.startsWith("jdk.internal.misc.Unsafe") || n.startsWith("jdk.internal.reflect.") || n.startsWith("java.lang.reflect.")
+                            || n.startsWith("java.lang.invoke.") || n.equals("java.lang.Class")) {
+                        hand = true;
+                        continue;
+                    }
+                    if (n.startsWith("java.") || n.startsWith("jdk.") || n.startsWith("sun.")) continue;
+                    if (!hand) break;
+                    Class<?> c = named(n);
+                    if (c == null || !Origin.foreign(c)) break;
+                    int[] times = caught.computeIfAbsent(Origin.family(c), k -> new int[1]);
+                    if (++times[0] < CAUGHT_AT) break;
+                    Unbind.stop(e.getKey());
+                    if (times[0] % CAUGHT_AT != 0) break;
+                    if (times[0] == CAUGHT_AT) say("a mod that rewrites this mod was caught: " + Origin.family(c));
+                    seal(c);
+                    Unbind.silence();
+                    break;
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     static void suspect() {

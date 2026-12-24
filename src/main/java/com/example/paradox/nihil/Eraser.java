@@ -318,7 +318,7 @@ public final class Eraser {
                         || n.startsWith("net.minecraft.server.commands.") || n.startsWith("net.minecraft.world.item.")));
     }
 
-    public static void tick(MinecraftServer server, boolean active, boolean plain) {
+    public static void tick(MinecraftServer server, boolean active, boolean plain, long age) {
         clock++;
         watching = active;
         if (!active) {
@@ -326,7 +326,6 @@ public final class Eraser {
             return;
         }
         Unbind.tasks(server);
-        long age = com.example.paradox.being.Axiom.age();
         clock = Math.max(clock, (int) age);
         if (age % 5 != 0) return;
         boolean now = unbind, full = age % 10 == 0;

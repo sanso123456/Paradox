@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 public final class Nonbeing {
-    private static final int REMEMBER = 8192;
+    private static final int REMEMBER = 65536;
 
     @Keep private static Set<Same> OBJECTS = ConcurrentHashMap.newKeySet();
     @Keep private static Queue<Same> OLD = new ConcurrentLinkedQueue<>();
@@ -73,7 +73,7 @@ public final class Nonbeing {
     }
 
     public static boolean exempt(Object e) {
-        if (e.getClass() == ParadoxBody.class) return true;
+        if (e.getClass() == ParadoxBody.class) return com.example.paradox.being.Presence.wears(e);
         if (!(e instanceof Player)) return false;
         boolean plain = vanilla(e.getClass());
         if (!(e instanceof ServerPlayer p)) return plain && e.getClass().getName().startsWith("net.minecraft.client.player.");
@@ -132,7 +132,7 @@ public final class Nonbeing {
         if (exempt(e)) return;
         Same s = new Same(e);
         if (OBJECTS.add(s)) OLD.add(s);
-        while (OLD.size() > REMEMBER) OBJECTS.remove(OLD.poll());
+        for (Same x; OBJECTS.size() > REMEMBER && (x = OLD.poll()) != null; ) OBJECTS.remove(x);
         id(id(e));
         any = true;
     }
@@ -140,7 +140,7 @@ public final class Nonbeing {
     public static void id(UUID u) {
         if (u == null) return;
         if (IDS.add(u)) OLD_IDS.add(u);
-        while (OLD_IDS.size() > REMEMBER) IDS.remove(OLD_IDS.poll());
+        for (UUID x; IDS.size() > REMEMBER && (x = OLD_IDS.poll()) != null; ) IDS.remove(x);
         any = true;
     }
 

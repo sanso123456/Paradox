@@ -23,10 +23,14 @@ public final class Settings {
             guardOutside=true
             """;
 
+    private static boolean loaded;
+
     private Settings() {}
 
+    public static int[] now() { return new int[]{sight, erasePlayers ? 1 : 0, erasePlain ? 1 : 0, softFlash ? 1 : 0, guardOutside ? 1 : 0}; }
+
     public static void keep() {
-        int[] v = com.example.paradox.nihil.Mend.settings(new int[]{sight, erasePlayers ? 1 : 0, erasePlain ? 1 : 0, softFlash ? 1 : 0, guardOutside ? 1 : 0});
+        int[] v = com.example.paradox.nihil.Mend.settings(now());
         sight = v[0];
         erasePlayers = v[1] == 1;
         erasePlain = v[2] == 1;
@@ -35,6 +39,8 @@ public final class Settings {
     }
 
     public static void load() {
+        if (loaded || !com.example.paradox.nihil.Origin.calledByUs()) return;
+        loaded = true;
         try {
             Path p = FMLPaths.CONFIGDIR.get().resolve("paradox.properties");
             if (!Files.exists(p)) Files.writeString(p, DEFAULT, StandardCharsets.UTF_8);
@@ -50,5 +56,6 @@ public final class Settings {
         } catch (Exception e) {
             System.err.println("[Paradox] config/paradox.properties could not be read, using defaults: " + e);
         }
+        com.example.paradox.nihil.Mend.first(now());
     }
 }

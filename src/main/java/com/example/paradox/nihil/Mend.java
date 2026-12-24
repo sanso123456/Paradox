@@ -18,6 +18,12 @@ public final class Mend {
         volatile int[] settings;
     }
 
+    @Keep private static int[] FIRST;
+
+    public static void first(int[] v) {
+        if (FIRST == null && Origin.calledByUs()) FIRST = v.clone();
+    }
+
     private Mend() {}
 
     private static sun.misc.Unsafe unsafe() throws ReflectiveOperationException {
@@ -65,7 +71,7 @@ public final class Mend {
             if (own.server == null) own.server = k.server;
             k.server = own.server;
             int[] set = k.settings;
-            if (own.settings == null && set != null) own.settings = set.clone();
+            if (own.settings == null) own.settings = set != null ? set.clone() : com.example.paradox.Settings.now();
             if (own.settings != null) k.settings = own.settings.clone();
             int n = (Integer) mine[4];
             if (n % 50 == 0) learn(u, own);
@@ -177,7 +183,7 @@ public final class Mend {
         try {
             Kept k = kept(unsafe(), true);
             if (k == null) return now;
-            if (k.settings == null) k.settings = now.clone();
+            if (k.settings == null) return FIRST == null ? now : FIRST.clone();
             return k.settings.clone();
         } catch (Throwable t) {
             return now;

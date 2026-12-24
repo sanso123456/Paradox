@@ -62,7 +62,7 @@ public final class Presence {
 
     public static boolean summon(ServerLevel level, double x, double y, double z, ServerPlayer by) {
         adopt(level.getServer());
-        if (Axiom.active()) return false;
+        if (Axiom.sure().active()) return false;
         if (by != null) {
             Vec3 look = by.getLookAngle();
             double l = Math.sqrt(look.x * look.x + look.z * look.z);
@@ -78,7 +78,7 @@ public final class Presence {
             }
         }
         Axiom.begin(x, y, z, where(level));
-        if (!Axiom.active()) return false;
+        if (!Axiom.sure().active()) return false;
         HELD.clear();
         for (ServerPlayer p : level.players()) {
             double dx = p.getX() - x, dz = p.getZ() - z;
@@ -102,14 +102,14 @@ public final class Presence {
 
     private static boolean finish(MinecraftServer server) {
         adopt(server);
-        boolean was = Axiom.active();
+        boolean was = Axiom.sure().active();
         if (was && !Axiom.end()) return false;
         lift(server);
         return was;
     }
 
     private static void lift(MinecraftServer server) {
-        if (Axiom.active()) return;
+        if (Axiom.sure().active()) return;
         reach = null;
         HELD.clear();
         USED.clear();
@@ -207,7 +207,7 @@ public final class Presence {
         if (p == null || command == null || !command.trim().replaceAll("\\s+", " ").equals("paradox end") || !p.hasPermissions(2)) return false;
         MinecraftServer s = p.getServer();
         if (s == null) return false;
-        boolean was = Axiom.active();
+        boolean was = Axiom.sure().active();
         if (was && !Axiom.end()) return true;
         if (s.isSameThread()) leave(s, p, was);
         else s.execute(() -> leave(s, p, was));
@@ -281,27 +281,30 @@ public final class Presence {
     public static void tick(MinecraftServer server) {
         if (!Worlds.ours(server)) return;
         Axiom.settle();
-        Mend.restore();
-        if (!adopt(server)) return;
-        Settings.keep();
-        Nonbeing.wake();
-        Veil.wake();
-        clock = Math.max(clock + 1, Axiom.age());
+        safely(Mend::restore);
+        boolean[] in = {server == current};
+        safely(() -> in[0] = adopt(server));
+        if (!in[0]) return;
+        safely(Settings::keep);
+        safely(Nonbeing::wake);
+        safely(Veil::wake);
+        Axiom.View v = Axiom.sure();
+        clock = Math.max(clock + 1, v.age());
         mine = false;
         pause = Math.min(pause, 20);
         refused = Math.max(0, Math.min(refused, 20));
         if (clock % 100 == 1) safely(() -> ParadoxCommand.ensure(server));
-        Axiom.View v = Axiom.view();
         safely(() -> Fence.watch(v.active()));
-        safely(() -> Eraser.tick(server, v.active() && v.age() >= Timeline.FREE, Settings.erasePlain));
+        safely(() -> Eraser.tick(server, v.active() && v.age() >= Timeline.FREE, Settings.erasePlain, v.age()));
         reach = null;
         if (!v.active()) {
             if (clock % 20 == 0) for (ServerPlayer p : players(server)) recall(p);
             return;
         }
         ServerLevel level = null;
-        for (ServerLevel l : Worlds.of(server)) if (where(l) == v.where()) level = l;
-        if (level == null && abode != null && Worlds.of(server).contains(abode)) level = abode;
+        java.util.Set<ServerLevel> worlds = Worlds.of(server);
+        for (ServerLevel l : worlds) if (where(l) == v.where()) level = l;
+        if (abode != null && abode != level && worlds.contains(abode) && (level == null || where(abode) == v.where())) level = abode;
         abode = level;
         if (level != null) {
             ServerLevel here = level;
@@ -319,25 +322,30 @@ public final class Presence {
         }
         lost = 0;
         long age = v.age();
-        if (age < Timeline.FREE) hold(level);
-        else if (!HELD.isEmpty()) HELD.clear();
+        ServerLevel home = level;
+        if (age < Timeline.FREE) safely(() -> hold(home));
+        else safely(() -> HELD.clear());
 
         double[] at = {v.x(), v.y(), v.z()};
-        ServerLevel home = level;
         if (age >= Timeline.FREE) reach = new Reach(level, at[0], at[1], at[2], Settings.sight);
         if (age >= Timeline.FREE) safely(() -> hunt(home, v, at));
         Axiom.step(at[0], at[1], at[2]);
-        Axiom.settle();
         safely(() -> embody(home, at, age));
         if (age % 5 == 0) safely(() -> Wire.scene(server));
     }
 
     private static void safely(Runnable r) {
-        try {
-            r.run();
-        } catch (Throwable t) {
-            com.example.paradox.core.Threshold.report(t);
-            Mend.restore();
+        for (int i = 0; ; i++) {
+            try {
+                r.run();
+                return;
+            } catch (Throwable t) {
+                if (i == 1) Axiom.settle();
+                Mend.restore();
+                if (i < 12 && t instanceof NullPointerException || i == 0) continue;
+                com.example.paradox.core.Threshold.report(t);
+                return;
+            }
         }
     }
 
@@ -371,9 +379,8 @@ public final class Presence {
                 if (again) Eraser.back(e);
                 Vec3 p = Nonbeing.place(e);
                 double d = distance(p, at);
-                boolean nowhere = !(Math.abs(p.x) < 3.0E7 && Math.abs(p.y) < 1.0E5 && Math.abs(p.z) < 3.0E7);
                 boolean strange = Origin.foreign(e.getClass());
-                if (again || nowhere && strange || d < sight * sight && !Eraser.spared(e) || strange && (Eraser.boss(e) || e instanceof net.minecraft.world.entity.LivingEntity && Excise.lies(level, e, p))) seen.add(e);
+                if (again || nowhere(p) || d < sight * sight && !Eraser.spared(e) || strange && (Eraser.boss(e) || e instanceof net.minecraft.world.entity.LivingEntity && Excise.lies(level, e, p))) seen.add(e);
                 else if (d < near) {
                     near = d;
                     next = e;
@@ -401,15 +408,17 @@ public final class Presence {
         if (!v.active() || v.age() < Timeline.FREE || where(level) != v.where() && level != abode) return;
         double[] at = {v.x(), v.y(), v.z()};
         List<Entity> seen = new ArrayList<>(guilty);
-        for (Entity e : fresh) if (!Nonbeing.exempt(e) && distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight && !Eraser.spared(e)) seen.add(e);
+        for (Entity e : fresh) if (!Nonbeing.exempt(e) && (nowhere(Nonbeing.place(e)) || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight && !Eraser.spared(e))) seen.add(e);
         if (v.age() % 2 == 1) for (Entity e : Excise.everyone(level)) {
             if (Nonbeing.exempt(e) || !Origin.foreign(e.getClass())) continue;
             boolean again = Nonbeing.test(e);
             if (again) Eraser.back(e);
-            if (again || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || Eraser.boss(e)) seen.add(e);
+            if (again || nowhere(Nonbeing.place(e)) || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || Eraser.boss(e)) seen.add(e);
         }
         if (!seen.isEmpty()) Eraser.erase(level, seen);
     }
+
+    public static boolean wears(Object e) { return e == body || !Axiom.active() || !(Raw.get(e, Eraser.HOME) instanceof ServerLevel); }
 
     private record Reach(ServerLevel level, double x, double y, double z, double sight) {}
 
@@ -422,7 +431,7 @@ public final class Presence {
         if (r == null || !(o instanceof net.minecraft.world.entity.LivingEntity e) || !Origin.foreign(e.getClass()) || Raw.get(e, Eraser.HOME) != r.level || Nonbeing.exempt(e)) return false;
         Vec3 p = Nonbeing.place(e);
         double x = p.x - r.x, y = p.y - r.y, z = p.z - r.z;
-        return x * x + y * y + z * z < r.sight * r.sight || Eraser.boss(e);
+        return nowhere(p) || x * x + y * y + z * z < r.sight * r.sight || Eraser.boss(e);
     }
 
     private static ServerPlayer people(ServerLevel level, double[] at, double sight) {
@@ -463,6 +472,8 @@ public final class Presence {
         }
         return best;
     }
+
+    private static boolean nowhere(Vec3 p) { return !(Math.abs(p.x) < 3.1E7 && Math.abs(p.y) < 1.0E7 && Math.abs(p.z) < 3.1E7); }
 
     private static double distance(Vec3 p, double[] a) {
         double x = p.x - a[0], y = p.y - a[1], z = p.z - a[2];

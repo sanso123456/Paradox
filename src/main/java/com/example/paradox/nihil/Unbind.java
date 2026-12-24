@@ -302,12 +302,60 @@ public final class Unbind {
 
     @SuppressWarnings({"deprecation", "removal"})
     static void stop(Thread t) {
+        Object r = Raw.targetOf(t);
+        if (t == Thread.currentThread() || !Origin.foreign(r != null ? r.getClass() : t.getClass())) return;
         t.interrupt();
-        if (WARNED.merge(t, 1, Integer::sum) < 2) return;
+        int n = WARNED.merge(t, 1, Integer::sum);
+        if (n < 2) return;
         try {
+            if (n > 4 && freeze(t)) return;
             t.stop();
         } catch (Throwable ignored) {
         }
+    }
+
+    @Keep private static Set<Thread> ICE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static boolean freeze(Thread t) {
+        if (ICE.contains(t)) return true;
+        java.lang.management.ThreadMXBean eye = java.lang.management.ManagementFactory.getThreadMXBean();
+        for (int i = 0; i < 20; i++) {
+            t.suspend();
+            boolean held = true;
+            try {
+                java.lang.management.ThreadInfo[] in = eye.getThreadInfo(new long[]{t.getId()}, true, true);
+                held = in.length == 0 || in[0] == null || in[0].getLockedMonitors().length > 0 || in[0].getLockedSynchronizers().length > 0 || loading(in[0].getStackTrace());
+            } catch (Throwable ignored) {
+            }
+            if (!held) {
+                ICE.add(t);
+                return true;
+            }
+            t.resume();
+            java.util.concurrent.locks.LockSupport.parkNanos(200_000);
+        }
+        return false;
+    }
+
+    private static boolean loading(StackTraceElement[] st) {
+        for (StackTraceElement f : st) {
+            String n = f.getClassName();
+            if (n.startsWith("java.lang.ClassLoader") || n.startsWith("cpw.mods.") || n.startsWith("java.io.") || n.startsWith("sun.nio.") || n.startsWith("java.util.zip.") || f.getMethodName().equals("<clinit>")) return true;
+        }
+        return false;
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static void thaw() {
+        for (Thread t : ICE) {
+            try {
+                t.resume();
+            } catch (Throwable ignored) {
+            }
+        }
+        ICE.clear();
+        WARNED.clear();
     }
 
     private boolean being(Object o) {
@@ -556,6 +604,7 @@ public final class Unbind {
     }
 
     static void forget() {
+        thaw();
         for (Object k : SILENCED) {
             try {
                 MinecraftForge.EVENT_BUS.register(k);
