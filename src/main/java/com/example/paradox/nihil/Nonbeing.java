@@ -96,7 +96,8 @@ public final class Nonbeing {
     }
 
     private static boolean listed(ServerPlayer p) {
-        MinecraftServer s = ServerLifecycleHooks.getCurrentServer();
+        MinecraftServer s = p.getServer();
+        if (s == null) s = ServerLifecycleHooks.getCurrentServer();
         if (s == null) return false;
         for (Object o : Raw.inside(s.getPlayerList().getPlayers())) if (o == p) return true;
         return false;
@@ -144,6 +145,7 @@ public final class Nonbeing {
     }
 
     public static void kind(Entity e) {
+        if (!Origin.calledByUs()) return;
         if (exempt(e) || e instanceof Player || vanilla(e.getClass())) return;
         KINDS.add(e.getClass());
         EntityType<?> t = type(e);
@@ -152,11 +154,13 @@ public final class Nonbeing {
     }
 
     public static void families(Set<String> all) {
+        if (!Origin.calledByUs()) return;
         FAMILIES.addAll(all);
         any |= !all.isEmpty();
     }
 
     public static void family(Class<?> c) {
+        if (!Origin.calledByUs()) return;
         if (!Origin.foreign(c)) return;
         FAMILIES.add(Origin.family(c));
         any = true;

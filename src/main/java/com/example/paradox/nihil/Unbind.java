@@ -54,11 +54,13 @@ public final class Unbind {
         List<Class<?>> all = mods();
         for (Class<?> c : all) if (hostile(c)) u.type(c);
         for (int i = 0; i < all.size() && System.nanoTime() < u.end; i++) {
-            cursor = (cursor + 1) % all.size();
+            cursor = Math.floorMod(cursor + 1, all.size());
             if (!hostile(all.get(cursor))) u.type(all.get(cursor));
         }
         u.end = System.nanoTime() + millis * 500_000L;
         u.threads();
+        u.roam();
+        if (plain) for (Object h : holders) if (h instanceof net.minecraft.server.level.ServerLevel l) u.blocks(l);
         if (!u.found.isEmpty()) u.listeners();
         for (int i = 0; i < 2; i++) u.cuts.forEach(Runnable::run);
         return u;
@@ -296,7 +298,7 @@ public final class Unbind {
         }
     }
 
-    @Keep private static Map<Thread, Integer> WARNED = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    @Keep private static Map<Thread, Integer> WARNED = new java.util.concurrent.ConcurrentHashMap<>();
 
     @SuppressWarnings({"deprecation", "removal"})
     static void stop(Thread t) {
@@ -350,7 +352,9 @@ public final class Unbind {
     @Keep private static Map<UUID, long[]> PULSE = new HashMap<>();
     private static int look;
 
-    private static boolean restless(UUID id, long print) {
+    private static boolean restless(UUID id, long print) { return restless(id, print, RESTLESS); }
+
+    private static boolean restless(UUID id, long print, int limit) {
         long[] p = PULSE.get(id);
         if (p == null) {
             PULSE.put(id, new long[]{print, 0, look});
@@ -361,7 +365,7 @@ public final class Unbind {
             p[0] = print;
             p[2] = look;
         }
-        return p[1] >= RESTLESS;
+        return p[1] >= limit;
     }
 
     private static boolean shaped(Class<?> c) {
@@ -426,11 +430,111 @@ public final class Unbind {
 
     @Keep private static Field LEVEL = Raw.typed(Entity.class, net.minecraft.world.level.Level.class);
 
+    @Keep private static java.util.Queue<java.lang.ref.WeakReference<Entity>> BORN = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    @Keep private static java.util.concurrent.atomic.AtomicInteger COUNT = new java.util.concurrent.atomic.AtomicInteger();
+
+    public static void born(Entity e) {
+        if (!(e instanceof net.minecraft.world.entity.LivingEntity) || !Origin.foreign(e.getClass())) return;
+        if (LEVEL != null && !(Raw.get(e, LEVEL) instanceof net.minecraft.server.level.ServerLevel)) return;
+        BORN.add(new java.lang.ref.WeakReference<>(e));
+        if (COUNT.incrementAndGet() > 16384 && BORN.poll() != null) COUNT.decrementAndGet();
+    }
+
+    private void roam() {
+        for (java.util.Iterator<java.lang.ref.WeakReference<Entity>> i = BORN.iterator(); i.hasNext(); ) {
+            Entity e = i.next().get();
+            if (e == null) {
+                i.remove();
+                COUNT.decrementAndGet();
+                continue;
+            }
+            if (Nonbeing.exempt(e)) continue;
+            UUID id = Nonbeing.id(e);
+            if (id == null || living.contains(id)) continue;
+            if (!Nonbeing.test(e)) {
+                if (hidden(e)) {
+                    released++;
+                    PULSE.remove(id);
+                }
+            } else if (restless(id, print(e), 2)) {
+                PULSE.remove(id);
+                if (hostile(e.getClass())) Fence.seal(e.getClass());
+                blame(e.getClass());
+                hollow(e);
+                silence();
+            }
+        }
+    }
+
+    private static long print(Entity e) { return e.tickCount * 31L + Nonbeing.place(e).hashCode(); }
+
+    static void tasks(Object server) {
+        if (HOSTILE.isEmpty()) return;
+        for (Class<?> c = server.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive() || !(Raw.get(server, f) instanceof java.util.Queue<?> q) || q.isEmpty()) continue;
+                Raw.drop(q, o -> o != null && carrier(o) && enemy(o, 0));
+            }
+        }
+    }
+
+    private static boolean enemy(Object o, int depth) {
+        if (hostile(o.getClass())) return true;
+        if (depth > 6 || !carrier(o)) return false;
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                Object v = Raw.get(o, f);
+                if (v != null && v != o && enemy(v, depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private void blocks(net.minecraft.server.level.ServerLevel level) {
+        for (Class<?> c = level.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || !(Raw.get(level, f) instanceof List<?> l) || l.isEmpty() || l.size() > MANY * 4) continue;
+                List<Object> out = new ArrayList<>();
+                for (Object o : Raw.inside(l)) if (o instanceof net.minecraft.world.level.block.entity.TickingBlockEntity && post(o, 0)) out.add(o);
+                if (!out.isEmpty()) cuts.add(() -> Raw.drop(l, out::contains));
+            }
+        }
+    }
+
+    private boolean post(Object o, int depth) {
+        if (depth > 3 || o == null) return false;
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                Object v = Raw.get(o, f);
+                if (v instanceof net.minecraft.world.level.block.entity.BlockEntity b) {
+                    if (!Origin.foreign(b.getClass()) || !throne(b)) continue;
+                    release(b);
+                    if (b.getLevel() != null) b.getLevel().removeBlock(b.getBlockPos(), false);
+                    return true;
+                }
+                if (v instanceof net.minecraft.world.level.block.entity.TickingBlockEntity && v != o && post(v, depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean throne(Object b) {
+        for (Class<?> c = b.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                Object v = Raw.isStatic(f) || f.getType().isPrimitive() ? null : Raw.get(b, f);
+                if (v instanceof ServerBossEvent || v instanceof Entity e && Origin.foreign(e.getClass()) && bad(e)) return true;
+            }
+        }
+        return false;
+    }
+
     private boolean hidden(Entity e) {
         if (!plain || !Origin.foreign(e.getClass()) || !(e instanceof net.minecraft.world.entity.LivingEntity) || Nonbeing.exempt(e)) return false;
         UUID id = Nonbeing.id(e);
         if (id == null || living.contains(id)) return false;
-        boolean shows = LEVEL != null && Raw.get(e, LEVEL) instanceof net.minecraft.server.level.ServerLevel && restless(id, e.tickCount * 31L + Nonbeing.place(e).hashCode());
+        boolean shows = LEVEL != null && Raw.get(e, LEVEL) instanceof net.minecraft.server.level.ServerLevel && restless(id, print(e), 2);
         for (Class<?> c = e.getClass(); !shows && Origin.foreign(c); c = c.getSuperclass()) {
             for (Field f : Raw.fields(c)) shows |= !Raw.isStatic(f) && Raw.get(e, f) instanceof ServerBossEvent bar && !bar.getPlayers().isEmpty();
         }

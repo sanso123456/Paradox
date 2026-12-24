@@ -1,6 +1,7 @@
 package com.example.paradox.being;
 
 import com.example.paradox.nihil.Fence;
+import com.example.paradox.nihil.Form;
 import com.example.paradox.nihil.Mend;
 import com.example.paradox.nihil.Origin;
 
@@ -51,7 +52,7 @@ final class Heart extends Thread {
 
     private static Heart start(Object server, BooleanSupplier alive, long[] first) {
         Heart h = new Heart(server, alive, first);
-        one = h;
+        one = spare = h;
         h.start();
         return h;
     }
@@ -59,7 +60,7 @@ final class Heart extends Thread {
     @Override public void run() {
         if (!legit) return;
         long[] truth = first;
-        Object[] memory = null;
+        Object[] memory = null, forms = null;
         Object home = server;
         BooleanSupplier on = alive;
         long at = System.nanoTime(), since = born;
@@ -86,6 +87,7 @@ final class Heart extends Thread {
                                 LockSupport.unpark(w.from);
                             }
                             memory = Mend.tend(memory);
+                            forms = Form.hold(forms);
                             long now = System.nanoTime();
                             long[] c = Axiom.look();
                             if (c != null && Axiom.follows(truth, c, (now - at) / 1_000_000)) {
@@ -96,10 +98,12 @@ final class Heart extends Thread {
                             }
                             Heart o = one;
                             if (o != null && o != this && o.isAlive() && o.born < since && o.server == home && now - o.last < 1_000_000_000L) return;
-                            one = this;
+                            one = spare = this;
+                            echo = truth.clone();
                             last = now;
                             beats++;
                             Thread.interrupted();
+                            if (beats % 5 == 0 && truth[Axiom.ACTIVE] == 1 && home instanceof net.minecraft.server.MinecraftServer s) com.example.paradox.core.Threshold.pulse(s);
                             LockSupport.parkNanos(10_000_000);
                         }
                         return;
@@ -111,12 +115,28 @@ final class Heart extends Thread {
         }
     }
 
+    private static volatile Heart spare;
+    private volatile long[] echo;
+
+    private static Heart found(long millis) {
+        long end = System.nanoTime() + millis * 1_000_000L;
+        while (true) {
+            Heart h = one;
+            if (live(h)) return h;
+            h = spare;
+            if (live(h)) return h;
+            if (System.nanoTime() > end) return null;
+            LockSupport.parkNanos(500_000);
+        }
+    }
+
     private static boolean live(Heart h) { return h != null && h.legit && h.isAlive(); }
 
     @SuppressWarnings({"deprecation", "removal"})
     static void sync() {
-        Heart h = one;
-        if (!live(h) || Thread.currentThread() == h) return;
+        if (Thread.currentThread() instanceof Heart) return;
+        Heart h = found(30);
+        if (h == null) return;
         int n = h.beats;
         LockSupport.unpark(h);
         long end = System.nanoTime() + 50_000_000L, soon = end - 47_000_000L;
@@ -140,27 +160,24 @@ final class Heart extends Thread {
     }
 
     static void keep(Object server, BooleanSupplier alive) {
-        Heart h = one;
-        long end = System.nanoTime() + 60_000_000L;
-        while (!live(h) && System.nanoTime() < end) {
-            LockSupport.parkNanos(1_000_000);
-            h = one;
-        }
-        if (live(h) && System.nanoTime() - h.last < 3_000_000_000L) return;
-        long[] now = Axiom.look();
+        Heart h = found(60);
+        if (h != null && System.nanoTime() - h.last < 3_000_000_000L) return;
+        Heart dead = one != null ? one : spare;
+        long[] now = dead != null && dead.legit && dead.server == server ? dead.echo : null;
+        if (now == null) now = Axiom.look();
         start(server, alive, now == null ? Axiom.blank() : now);
     }
 
     static boolean open(Object server, BooleanSupplier alive, long[] first) {
-        Heart h = one;
-        if (live(h) && !ask(OPEN, first, server)) return false;
+        Heart h = found(0);
+        if (h != null && !ask(OPEN, first, server)) return false;
         start(server, alive, first);
         return true;
     }
 
     static boolean ask(int kind, long[] next, Object server) {
-        Heart h = one;
-        if (!live(h)) return false;
+        Heart h = found(30);
+        if (h == null) return false;
         Wish w = new Wish(kind, next, server);
         long end = System.nanoTime() + 2_000_000_000L;
         while (w.answer == WAITING && System.nanoTime() < end) {

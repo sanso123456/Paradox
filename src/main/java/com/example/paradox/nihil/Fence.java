@@ -337,7 +337,7 @@ public final class Fence {
     }
 
     public static void seal(Class<?> c) {
-        if (!Origin.foreign(c) || !SEALED.add(Origin.family(c))) return;
+        if (!Origin.calledByUs() || !Origin.foreign(c) || !SEALED.add(Origin.family(c))) return;
         Nonbeing.family(c);
         Unbind.blame(c);
         write();

@@ -49,6 +49,15 @@ public final class Excise {
     @Keep private static java.lang.reflect.Field SECTIONS = Raw.typed(net.minecraft.world.level.entity.EntitySectionStorage.class, it.unimi.dsi.fastutil.longs.Long2ObjectMap.class);
     @Keep private static java.lang.reflect.Field CONTENT = Raw.typed(net.minecraft.world.level.entity.EntitySection.class, net.minecraft.util.ClassInstanceMultiMap.class);
 
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static boolean admit(Object level, Entity e) {
+        try {
+            return ((net.minecraft.world.level.entity.PersistentEntitySectionManager) Raw.get(level, MANAGER)).addNewEntityWithoutEvent(e);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static boolean lies(Object level, Entity e, net.minecraft.world.phys.Vec3 at) {
         try {
             if (Raw.get(Raw.get(Raw.get(level, MANAGER), STORE), SECTIONS) instanceof it.unimi.dsi.fastutil.longs.Long2ObjectMap<?> all) {

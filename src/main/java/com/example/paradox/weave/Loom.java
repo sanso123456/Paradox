@@ -102,7 +102,7 @@ public abstract class Loom {
             Map.entry("Section", p -> p.is("(" + ACCESS + "Z)Z") && section(p)),
             Map.entry("World", Loom::world),
             Map.entry("Existence", Loom::existence),
-            Map.entry("Harm", p -> p.is("(" + SOURCE + "F)Z", "hurt", "m_6469_") && p.guard("watching", 0, 0)),
+            Map.entry("Harm", p -> p.is("(" + SOURCE + "F)Z", "hurt", "m_6469_") && harm(p)),
             Map.entry("Clock", p -> p.is("(Ljava/util/function/BooleanSupplier;)V", "tickServer", "m_5705_") && after(p, OUR, "tick", 0)),
             Map.entry("Hand", Loom::hand),
             Map.entry("Stack", p -> p.is("()Z", "isEmpty", "m_41619_") && p.guard("veiled", 1, 0)),
@@ -150,6 +150,16 @@ public abstract class Loom {
             added.add(out);
         }
         node.methods.addAll(added);
+        if (kind.equals("Existence") && node.name.equals("net/minecraft/world/entity/Entity")) {
+            for (MethodNode m : node.methods) {
+                if (!m.name.equals("<init>")) continue;
+                for (org.objectweb.asm.tree.AbstractInsnNode i : m.instructions.toArray()) {
+                    if (i.getOpcode() != Opcodes.RETURN) continue;
+                    m.instructions.insertBefore(i, new VarInsnNode(Opcodes.ALOAD, 0));
+                    m.instructions.insertBefore(i, new MethodInsnNode(Opcodes.INVOKESTATIC, OUR, "born", "(Ljava/lang/Object;)V", false));
+                }
+            }
+        }
         if (kind.equals("Clock")) node.fields.add(new FieldNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_VOLATILE | Opcodes.ACC_SYNTHETIC, "paradox$kept", "Ljava/lang/Object;", null, null));
         return added.size();
     }
@@ -185,6 +195,13 @@ public abstract class Loom {
         String last = p.args[p.args.length - 1].getDescriptor();
         int slot = p.slots() - 1;
         return last.equals(UNTIL) ? p.filter(slot, "until", UNTIL) : last.equals(EACH) && p.filter(slot, "each", EACH);
+    }
+
+    private static boolean harm(Piece p) {
+        p.unless("watching", "(Ljava/lang/Object;Ljava/lang/Object;)Z", 0, 0, 1);
+        p.call();
+        p.back();
+        return true;
     }
 
     private static boolean section(Piece p) {

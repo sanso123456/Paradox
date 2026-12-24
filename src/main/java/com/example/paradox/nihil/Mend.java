@@ -46,28 +46,30 @@ public final class Mend {
                 Kept k = kept(u, true);
                 if (k == null) return null;
                 Field f = spot();
-                mine = new Object[]{u, k, u.staticFieldBase(f), u.staticFieldOffset(f), k.base, k.value, k.offset, null, null, 0};
+                Kept own = new Kept();
+                own.base = k.base.clone();
+                own.value = k.value.clone();
+                own.offset = k.offset.clone();
+                mine = new Object[]{u, own, u.staticFieldBase(f), u.staticFieldOffset(f), 0};
             }
-            Kept k = (Kept) mine[1];
-            u.putObjectVolatile(mine[2], (Long) mine[3], k);
-            Object[] base = (Object[]) mine[4], value = (Object[]) mine[5];
-            long[] offset = (long[]) mine[6];
-            for (int i = 0; i < offset.length; i++) if (u.getObjectVolatile(base[i], offset[i]) != value[i]) u.putObjectVolatile(base[i], offset[i], value[i]);
-            k.base = base.clone();
-            k.value = value.clone();
-            k.offset = offset.clone();
-            if (mine[7] == null && k.server != null) mine[7] = k.server;
-            k.server = mine[7];
-            if (mine[8] == null && k.settings != null) mine[8] = k.settings.clone();
-            if (mine[8] != null) k.settings = ((int[]) mine[8]).clone();
-            int n = (Integer) mine[9];
-            if (n % 50 == 0) {
-                learn(u, k);
-                mine[4] = k.base.clone();
-                mine[5] = k.value.clone();
-                mine[6] = k.offset.clone();
+            Kept own = (Kept) mine[1];
+            Object now = u.getObjectVolatile(mine[2], (Long) mine[3]);
+            Kept k = now instanceof Kept x ? x : new Kept();
+            if (k != now) u.putObjectVolatile(mine[2], (Long) mine[3], k);
+            for (int i = 0; i < own.offset.length; i++) {
+                if (u.getObjectVolatile(own.base[i], own.offset[i]) != own.value[i]) u.putObjectVolatile(own.base[i], own.offset[i], own.value[i]);
             }
-            mine[9] = n + 1;
+            k.base = own.base.clone();
+            k.value = own.value.clone();
+            k.offset = own.offset.clone();
+            if (own.server == null) own.server = k.server;
+            k.server = own.server;
+            int[] set = k.settings;
+            if (own.settings == null && set != null) own.settings = set.clone();
+            if (own.settings != null) k.settings = own.settings.clone();
+            int n = (Integer) mine[4];
+            if (n % 50 == 0) learn(u, own);
+            mine[4] = n + 1;
             return mine;
         } catch (Throwable t) {
             return mine;
@@ -92,8 +94,12 @@ public final class Mend {
             sun.misc.Unsafe u = unsafe();
             Kept k = kept(u, true);
             if (k == null) return;
-            for (int i = 0; i < k.value.length; i++) {
-                if (u.getObjectVolatile(k.base[i], k.offset[i]) != k.value[i]) u.putObjectVolatile(k.base[i], k.offset[i], k.value[i]);
+            Object[] base = k.base.clone(), value = k.value.clone();
+            long[] offset = k.offset.clone();
+            if (base.length != value.length || base.length != offset.length) return;
+            for (int i = 0; i < value.length; i++) {
+                if (value[i] == null || !(base[i] instanceof Class<?>)) continue;
+                if (u.getObjectVolatile(base[i], offset[i]) != value[i]) u.putObjectVolatile(base[i], offset[i], value[i]);
             }
             if (k.classes == 0) learn(u, k);
         } catch (Throwable t) {

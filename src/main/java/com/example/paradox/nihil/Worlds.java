@@ -36,6 +36,6 @@ public final class Worlds {
     }
 
     public static boolean ours(MinecraftServer server) {
-        return !(Raw.get(server, THREAD) instanceof Thread t) || t == Thread.currentThread();
+        return !(Raw.get(server, THREAD) instanceof Thread t) || t == Thread.currentThread() || Thread.currentThread().getName().equals("Server thread");
     }
 }

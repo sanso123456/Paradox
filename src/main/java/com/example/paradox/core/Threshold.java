@@ -5,6 +5,7 @@ import com.example.paradox.nihil.Eraser;
 import com.example.paradox.nihil.Mend;
 import com.example.paradox.nihil.Nonbeing;
 import com.example.paradox.nihil.Raw;
+import com.example.paradox.nihil.Unbind;
 import com.example.paradox.nihil.Veil;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +30,13 @@ public final class Threshold {
         told = now;
         System.err.println("[Paradox] a step failed");
         t.printStackTrace();
+    }
+
+    public static void born(Object e) {
+        try {
+            Unbind.born((Entity) e);
+        } catch (Throwable ignored) {
+        }
     }
 
     public static boolean gone(Object e) {
@@ -111,8 +119,9 @@ public final class Threshold {
         }
     }
 
-    public static boolean watching(Object e) {
+    public static boolean watching(Object e, Object why) {
         try {
+            if (Presence.watches() && why instanceof net.minecraft.world.damagesource.DamageSource s) Eraser.accuse(e, s);
             return e instanceof ServerPlayer p && Presence.holds(p);
         } catch (Throwable t) {
             return false;
@@ -140,14 +149,14 @@ public final class Threshold {
     private static volatile long last;
     private static ServerLevel first;
 
-    private static boolean orphaned() { return System.nanoTime() - last > 2_000_000_000L; }
+    private static boolean orphaned() { return System.nanoTime() - last > 1_000_000_000L; }
 
     public static void level(Object level) {
         try {
             if (last == 0) last = System.nanoTime();
             if (!orphaned() || !(level instanceof ServerLevel l)) return;
             if (first == null || first.getServer() != l.getServer()) first = l;
-            if (first == l) Presence.tick(l.getServer());
+            if (first == l) alone(l.getServer());
         } catch (Throwable t) {
             report(t);
         }
@@ -161,13 +170,22 @@ public final class Threshold {
         }
     }
 
+    private static volatile long lone;
+
+    private static void alone(MinecraftServer server) {
+        long now = System.nanoTime();
+        if (now - lone < 40_000_000L) return;
+        lone = now;
+        try {
+            Presence.tick(server);
+        } catch (Throwable t) {
+            report(t);
+        }
+    }
+
     public static void pulse(MinecraftServer server) {
-        if (server != null && orphaned() && first == null) server.execute(() -> {
-            try {
-                Presence.tick(server);
-            } catch (Throwable t) {
-                report(t);
-            }
+        if (server != null && last != 0 && orphaned() && System.nanoTime() - lone > 45_000_000L) server.execute(() -> {
+            if (orphaned()) alone(server);
         });
     }
 

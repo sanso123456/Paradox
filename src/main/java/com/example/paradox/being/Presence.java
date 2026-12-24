@@ -9,6 +9,7 @@ import com.example.paradox.net.Wire;
 import com.example.paradox.nihil.Eraser;
 import com.example.paradox.nihil.Fence;
 import com.example.paradox.nihil.Excise;
+import com.example.paradox.nihil.Form;
 import com.example.paradox.nihil.Mend;
 import com.example.paradox.nihil.Nonbeing;
 import com.example.paradox.nihil.Origin;
@@ -51,6 +52,7 @@ public final class Presence {
     private static long clock;
     private static ParadoxBody body;
     private static boolean mine;
+    private static ServerLevel abode;
     private static int refused, pause;
     @Keep private static Map<UUID, double[]> HELD = new ConcurrentHashMap<>();
     @Keep private static Map<UUID, Map<Item, Long>> USED = new ConcurrentHashMap<>();
@@ -153,12 +155,14 @@ public final class Presence {
 
     private static boolean adopt(MinecraftServer server) {
         Path file = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).toAbsolutePath().getParent().resolve("data").resolve("paradox.bin");
-        BooleanSupplier alive = () -> server.getRunningThread().isAlive();
+        Thread main = server.isSameThread() || !Thread.currentThread().getName().equals("Server thread") ? server.getRunningThread() : Thread.currentThread();
+        BooleanSupplier alive = main::isAlive;
         if (server == current) {
             Axiom.tend(file, server, alive);
             return true;
         }
-        if (server != ServerLifecycleHooks.getCurrentServer()) return false;
+        MinecraftServer now = ServerLifecycleHooks.getCurrentServer();
+        if (now != null && server != now) return false;
         if (server == Mend.server()) {
             current = server;
             Axiom.tend(file, server, alive);
@@ -171,6 +175,7 @@ public final class Presence {
             return true;
         }
         Mend.server(server);
+        Form.forget();
         lost = 0;
         body = null;
         refused = pause = 0;
@@ -275,6 +280,7 @@ public final class Presence {
 
     public static void tick(MinecraftServer server) {
         if (!Worlds.ours(server)) return;
+        Axiom.settle();
         Mend.restore();
         if (!adopt(server)) return;
         Settings.keep();
@@ -282,7 +288,7 @@ public final class Presence {
         Veil.wake();
         clock = Math.max(clock + 1, Axiom.age());
         mine = false;
-        pause = Math.min(pause, 200);
+        pause = Math.min(pause, 20);
         refused = Math.max(0, Math.min(refused, 20));
         if (clock % 100 == 1) safely(() -> ParadoxCommand.ensure(server));
         Axiom.View v = Axiom.view();
@@ -295,6 +301,12 @@ public final class Presence {
         }
         ServerLevel level = null;
         for (ServerLevel l : Worlds.of(server)) if (where(l) == v.where()) level = l;
+        if (level == null && abode != null && Worlds.of(server).contains(abode)) level = abode;
+        abode = level;
+        if (level != null) {
+            ServerLevel here = level;
+            safely(() -> Form.learn(server, here));
+        }
         if (level == null) {
             if (++lost > 100) {
                 lost = 0;
@@ -384,11 +396,11 @@ public final class Presence {
 
     public static void glimpse(ServerLevel level) {
         if (level.getServer() != current) return;
-        List<Entity> fresh = Eraser.fresh(level);
+        List<Entity> guilty = new ArrayList<>(), fresh = Eraser.fresh(level, guilty);
         Axiom.View v = Axiom.view();
-        if (!v.active() || v.age() < Timeline.FREE || where(level) != v.where()) return;
+        if (!v.active() || v.age() < Timeline.FREE || where(level) != v.where() && level != abode) return;
         double[] at = {v.x(), v.y(), v.z()};
-        List<Entity> seen = new ArrayList<>();
+        List<Entity> seen = new ArrayList<>(guilty);
         for (Entity e : fresh) if (!Nonbeing.exempt(e) && distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight && !Eraser.spared(e)) seen.add(e);
         if (v.age() % 2 == 1) for (Entity e : Excise.everyone(level)) {
             if (Nonbeing.exempt(e) || !Origin.foreign(e.getClass())) continue;
@@ -482,13 +494,19 @@ public final class Presence {
         b.setPos(at[0], y, at[2]);
         b.own = true;
         body = b;
-        if (level.addFreshEntity(b)) {
+        boolean in = false;
+        try {
+            in = level.addFreshEntity(b);
+        } catch (Throwable ignored) {
+        }
+        if (!in && b.getRemovalReason() == null && !Excise.everyone(level).contains(b)) in = Excise.admit(level, b);
+        if (in) {
             refused = 0;
         } else {
             body = null;
             refused++;
             blame();
-            pause = Math.min(200, 10 * refused);
+            pause = Math.min(20, 5 * refused);
         }
     }
 

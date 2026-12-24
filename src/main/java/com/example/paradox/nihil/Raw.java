@@ -436,9 +436,7 @@ public final class Raw {
         try {
             Object v = ALL.findVarHandle(ClassLoader.class, "classes", ArrayList.class).get(cl);
             if (v instanceof Collection<?> c) {
-                synchronized (v) {
-                    for (Object o : c.toArray()) if (o instanceof Class<?> k) out.add(k);
-                }
+                for (Object o : c.toArray()) if (o instanceof Class<?> k) out.add(k);
             }
         } catch (Throwable ignored) {
         }

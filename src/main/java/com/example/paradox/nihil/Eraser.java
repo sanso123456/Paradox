@@ -42,8 +42,8 @@ public final class Eraser {
     @Keep private static Field PARENT = Raw.typed(PartEntity.class, Entity.class);
     @Keep private static Field FIGHT = Raw.typed(ServerLevel.class, EndDragonFight.class);
 
-    @Keep private static Map<Class<?>, int[]> LATELY = Collections.synchronizedMap(new HashMap<>());
-    @Keep private static Map<String, int[]> RETURNS = Collections.synchronizedMap(new HashMap<>());
+    @Keep private static Map<Class<?>, int[]> LATELY = new java.util.concurrent.ConcurrentHashMap<>();
+    @Keep private static Map<String, int[]> RETURNS = new java.util.concurrent.ConcurrentHashMap<>();
     @Keep private static Set<Integer> SPARED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     @Keep private static Set<Integer> INVITED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     public static volatile Set<UUID> living = Set.of();
@@ -263,13 +263,30 @@ public final class Eraser {
 
     private static volatile boolean watching;
 
-    public static List<Entity> fresh(ServerLevel level) {
+    public static void accuse(Object whom, net.minecraft.world.damagesource.DamageSource by) {
+        for (Entity e : new Entity[]{by.getEntity(), by.getDirectEntity()}) {
+            if (e == null || e == whom || !Origin.foreign(e.getClass()) || Nonbeing.exempt(e) || Nonbeing.test(e)) continue;
+            if (Raw.get(e, HOME) instanceof ServerLevel && ACCUSED.size() < 1024) ACCUSED.add(e);
+        }
+    }
+
+    @Keep private static java.util.Queue<Entity> ACCUSED = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    public static boolean accused(Entity e) { return !ACCUSED.isEmpty() && ACCUSED.contains(e); }
+
+    public static List<Entity> fresh(ServerLevel level, List<Entity> guilty) {
         List<Entity> out = new ArrayList<>(), rest = new ArrayList<>();
         for (Entity e; (e = FRESH.poll()) != null; ) {
             if (Raw.get(e, HOME) == level) out.add(e);
             else rest.add(e);
         }
         FRESH.addAll(rest);
+        for (java.util.Iterator<Entity> i = ACCUSED.iterator(); i.hasNext(); ) {
+            Entity e = i.next();
+            if (Raw.get(e, HOME) != level) continue;
+            i.remove();
+            guilty.add(e);
+        }
         return out;
     }
 
@@ -308,6 +325,7 @@ public final class Eraser {
             FRESH.clear();
             return;
         }
+        Unbind.tasks(server);
         long age = com.example.paradox.being.Axiom.age();
         clock = Math.max(clock, (int) age);
         if (age % 5 != 0) return;
@@ -368,6 +386,8 @@ public final class Eraser {
         RETURNS.clear();
         SPARED.clear();
         INVITED.clear();
+        ACCUSED.clear();
+        FRESH.clear();
         unbind = false;
         Nonbeing.clear();
         Veil.clear();
