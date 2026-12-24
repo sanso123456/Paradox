@@ -1,0 +1,82 @@
+{
+  "close": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.close",
+    "sounds": [
+      {
+        "name": "paradox:close",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "ground": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.ground",
+    "sounds": [
+      {
+        "name": "paradox:ground",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "rift": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.rift",
+    "sounds": [
+      {
+        "name": "paradox:rift",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "descent": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.descent",
+    "sounds": [
+      {
+        "name": "paradox:descent",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "land": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.land",
+    "sounds": [
+      {
+        "name": "paradox:land",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "hum": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.hum",
+    "sounds": [
+      {
+        "name": "paradox:hum",
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "erase": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.erase",
+    "sounds": [
+      {
+        "name": "paradox:erase",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "deny": {
+    "category": "hostile",
+    "subtitle": "subtitles.paradox.deny",
+    "sounds": [
+      {
+        "name": "paradox:deny",
+        "attenuation_distance": 48
+      }
+    ]
+  }
+}

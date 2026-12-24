@@ -1,0 +1,357 @@
+package com.example.paradox.nihil;
+
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class Unbind {
+    private static final int DEPTH = 4, MANY = 4096;
+
+    private static int known = -1;
+    private static List<Class<?>> mods = List.of();
+    @Keep private static Map<Class<?>, Boolean> SHAPES = new HashMap<>();
+
+    private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final long end;
+    private final boolean plain;
+    public final List<Object> found = new ArrayList<>();
+    public int released;
+
+    private final Map<Object, Boolean> judged = new IdentityHashMap<>();
+    private final Set<UUID> living;
+
+    private Unbind(long millis, boolean plain, Set<UUID> living) {
+        this.living = living;
+        end = System.nanoTime() + millis * 1_000_000L;
+        this.plain = plain;
+    }
+
+    public static Unbind run(long millis, boolean plain, Set<UUID> living, List<?> saved, List<?> holders) {
+        look++;
+        Unbind u = new Unbind(millis, plain, living);
+        for (Object s : saved) {
+            for (Class<?> k = s.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+                for (Field f : Raw.fields(k)) if (!Raw.isStatic(f) && Raw.get(s, f) instanceof Map<?, ?> m) u.into(m, 0);
+            }
+        }
+        for (Object h : holders) u.guests(h);
+        List<Class<?>> all = mods();
+        for (Class<?> c : all) if (hostile(c)) u.type(c);
+        for (int i = 0; i < all.size() && System.nanoTime() < u.end; i++) {
+            cursor = (cursor + 1) % all.size();
+            if (!hostile(all.get(cursor))) u.type(all.get(cursor));
+        }
+        for (int i = 0; i < 2; i++) u.cuts.forEach(Runnable::run);
+        if (!u.found.isEmpty()) u.listeners();
+        return u;
+    }
+
+    private void guests(Object holder) {
+        for (Class<?> c = holder.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                Object v = Raw.get(holder, f);
+                if (v == null || v instanceof Entity) continue;
+                if (Origin.foreign(v.getClass())) {
+                    if (!bad(v)) into(v, 0);
+                    else {
+                        release(v);
+                        if (!Modifier.isFinal(f.getModifiers())) cuts.add(() -> Raw.put(holder, f, null));
+                    }
+                } else if (v instanceof Collection || v instanceof Object[] || v instanceof Map<?, ?> m && !(m instanceof it.unimi.dsi.fastutil.longs.Long2ObjectMap)) {
+                    into(v, 1);
+                }
+            }
+        }
+    }
+
+    static int silence() {
+        int n = 0;
+        for (Class<?> c = MinecraftForge.EVENT_BUS.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || !(Raw.get(MinecraftForge.EVENT_BUS, f) instanceof Map<?, ?> m)) continue;
+                for (Object k : m.keySet().toArray()) {
+                    Class<?> of = k instanceof Class<?> x ? x : k.getClass();
+                    if (!hostile(of)) continue;
+                    try {
+                        Raw.unregister(MinecraftForge.EVENT_BUS, k);
+                        if (!of.isHidden()) SILENCED.add(k);
+                        n++;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
+    @Keep private static List<Object> SILENCED = new ArrayList<>();
+
+    private void type(Class<?> c) {
+        if (!Raw.started(c)) return;
+        for (Field f : Raw.fields(c)) if (Raw.isStatic(f) && !f.getType().isPrimitive()) root(f);
+    }
+
+    @Keep private static Set<String> HOSTILE = new java.util.HashSet<>();
+    private static int cursor = -1;
+    private final List<Runnable> cuts = new ArrayList<>();
+
+    static void hostiles(java.util.Set<String> out) { out.addAll(HOSTILE); }
+
+    static void seal(java.util.Set<String> families) { HOSTILE.addAll(families); }
+
+    static void blame(Class<?> c) {
+        if (Origin.foreign(c)) HOSTILE.add(Origin.family(c));
+    }
+
+    private static boolean hostile(Class<?> c) {
+        return !HOSTILE.isEmpty() && Origin.foreign(c) && HOSTILE.contains(Origin.family(c));
+    }
+
+    private static List<Class<?>> mods() {
+        List<Class<?>> all = Raw.classes(Unbind.class.getClassLoader());
+        if (all.size() != known) {
+            known = all.size();
+            List<Class<?>> l = new ArrayList<>();
+            for (Class<?> c : all) if (Origin.foreign(c)) l.add(c);
+            mods = l;
+        }
+        return mods;
+    }
+
+    private void root(Field f) {
+        Object v = Raw.get(null, f);
+        if (v == null) return;
+        if (!bad(v)) {
+            into(v, 0);
+        } else {
+            release(v);
+            if (!Modifier.isFinal(f.getModifiers())) cuts.add(() -> Raw.put(null, f, null));
+        }
+    }
+
+    private void into(Object v, int depth) {
+        if (v == null || depth > DEPTH || System.nanoTime() > end) return;
+        if (v instanceof java.lang.ref.Reference<?> r) v = r.get();
+        if (v instanceof AtomicReference<?> r) {
+            if (bad(r.get())) {
+                release(r.get());
+                cuts.add(() -> r.set(null));
+            } else into(r.get(), depth + 1);
+            return;
+        }
+        if (v == null || !seen.add(v)) return;
+        Object o = v;
+        if (v instanceof Map<?, ?> m) {
+            Object[] in;
+            try {
+                in = m.size() > MANY ? new Object[0] : Raw.entries(m);
+            } catch (Throwable t) {
+                return;
+            }
+            for (Object x : in) {
+                if (!(x instanceof Map.Entry<?, ?> e)) continue;
+                Object k, w;
+                try {
+                    k = e.getKey();
+                    w = e.getValue();
+                } catch (Throwable t) {
+                    continue;
+                }
+                if (k instanceof UUID u && living.contains(u) && !(w instanceof Entity)) continue;
+                Object which = bad(w) ? w : bad(k) ? k : null;
+                if (which == null) {
+                    into(w, depth + 1);
+                } else {
+                    release(which);
+                    cuts.add(() -> Raw.drop(m, k));
+                }
+            }
+        } else if (v instanceof Collection<?> c) {
+            Object[] in = Raw.inside(c);
+            if (in.length > MANY) return;
+            boolean any = false;
+            for (Object x : in) {
+                if (bad(x)) {
+                    any = true;
+                    release(x);
+                } else into(x, depth + 1);
+            }
+            if (any) cuts.add(() -> Raw.drop(c, this::bad));
+        } else if (v instanceof Object[] a) {
+            if (a.length > MANY) return;
+            for (int i = 0; i < a.length; i++) {
+                if (bad(a[i])) {
+                    release(a[i]);
+                    int at = i;
+                    cuts.add(() -> a[at] = null);
+                } else into(a[i], depth + 1);
+            }
+        } else if (Origin.foreign(v.getClass()) && !(v instanceof Entity) && !(v instanceof Class)) {
+            for (Class<?> k = v.getClass(); k != null && Origin.foreign(k); k = k.getSuperclass()) {
+                for (Field f : Raw.fields(k)) {
+                    if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                    Object w = Raw.get(v, f);
+                    if (bad(w)) {
+                        release(w);
+                        if (!Modifier.isFinal(f.getModifiers())) cuts.add(() -> Raw.put(o, f, null));
+                    } else into(w, depth + 1);
+                }
+            }
+        }
+    }
+
+    private boolean bad(Object o) {
+        if (o == null) return false;
+        if (o instanceof Entity) return Nonbeing.test(o);
+        return being(o);
+    }
+
+    private boolean being(Object o) {
+        Class<?> c = o.getClass();
+        if (!Origin.foreign(c) || o instanceof Collection || o instanceof Map || o instanceof Class || c.isEnum()) return false;
+        Boolean before = judged.get(o);
+        if (before != null) return before;
+        if (c.isHidden()) {
+            judged.put(o, false);
+            boolean holds = false;
+            for (Field f : Raw.fields(c)) if (!Raw.isStatic(f) && !f.getType().isPrimitive()) holds |= !(Raw.get(o, f) instanceof Entity) && bad(Raw.get(o, f));
+            judged.put(o, holds);
+            return holds;
+        }
+        if (!SHAPES.computeIfAbsent(c, Unbind::shaped)) return false;
+        int numbers = 0;
+        long print = 0;
+        boolean place = false, tied = false, bar = false;
+        UUID id = null;
+        for (; c != null && Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f)) continue;
+                Class<?> t = f.getType();
+                if (t.isPrimitive()) {
+                    if (t == double.class || t == float.class) numbers++;
+                    print = print * 31 + Raw.number(o, f);
+                    continue;
+                }
+                Object v = Raw.get(o, f);
+                if (v instanceof AtomicReference<?> r) v = r.get();
+                if (v instanceof Vec3 p) {
+                    place = true;
+                    print = print * 31 + p.hashCode();
+                } else if (v instanceof Entity) tied |= Nonbeing.test(v);
+                else if (v instanceof ServerBossEvent) bar = true;
+                else if (v instanceof UUID u) {
+                    if (id == null && !living.contains(u)) id = u;
+                    tied |= Nonbeing.known(u);
+                } else if (v instanceof Number) print = print * 31 + Raw.number(o, f);
+            }
+        }
+        boolean yes = (place || numbers >= 3) && (tied || plain && bar || plain && id != null && restless(id, print));
+        judged.put(o, yes);
+        return yes;
+    }
+
+    private static final int RESTLESS = 4;
+    @Keep private static Map<UUID, long[]> PULSE = new HashMap<>();
+    private static int look;
+
+    private static boolean restless(UUID id, long print) {
+        long[] p = PULSE.get(id);
+        if (p == null) {
+            PULSE.put(id, new long[]{print, 0, look});
+            return false;
+        }
+        if (p[2] != look) {
+            p[1] = p[0] == print ? 0 : p[1] + 1;
+            p[0] = print;
+            p[2] = look;
+        }
+        return p[1] >= RESTLESS;
+    }
+
+    private static boolean shaped(Class<?> c) {
+        int numbers = 0;
+        boolean place = false, sight = false;
+        for (; c != null && Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f)) continue;
+                Class<?> t = f.getType();
+                if (t == double.class || t == float.class) numbers++;
+                if (t == Vec3.class || t == AtomicReference.class || t == Object.class) place = true;
+                if (t == UUID.class || t == AtomicReference.class || Entity.class.isAssignableFrom(t) || t.isAssignableFrom(ServerBossEvent.class)
+                        || ServerBossEvent.class.isAssignableFrom(t)) sight = true;
+            }
+        }
+        return sight && (place || numbers >= 3);
+    }
+
+    private void release(Object o) {
+        released++;
+        if (o instanceof Entity) return;
+        if (found.stream().anyMatch(x -> x == o)) return;
+        found.add(o);
+        hollow(o);
+    }
+
+    private static void hollow(Object o) {
+        for (Class<?> c = o.getClass(); c != null && Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                Object v = Raw.get(o, f);
+                if (v instanceof ServerBossEvent bar) {
+                    try {
+                        bar.removeAllPlayers();
+                        bar.setVisible(false);
+                    } catch (Throwable ignored) {
+                    }
+                } else if (v instanceof Entity e && !Nonbeing.exempt(e)) {
+                    Nonbeing.add(e);
+                } else if (v instanceof Thread t) {
+                    t.interrupt();
+                } else if (v instanceof java.util.concurrent.ExecutorService x) {
+                    try {
+                        x.shutdownNow();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private void listeners() {
+        for (Object o : found) {
+            try {
+                Raw.unregister(MinecraftForge.EVENT_BUS, o);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    static void forget() {
+        for (Object k : SILENCED) {
+            try {
+                MinecraftForge.EVENT_BUS.register(k);
+            } catch (Throwable ignored) {
+            }
+        }
+        SILENCED.clear();
+        known = -1;
+        SHAPES.clear();
+        PULSE.clear();
+        HOSTILE.clear();
+    }
+}

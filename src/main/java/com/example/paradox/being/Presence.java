@@ -1,0 +1,438 @@
+package com.example.paradox.being;
+
+import com.example.paradox.nihil.Keep;
+import com.example.paradox.Paradox;
+import com.example.paradox.ParadoxBody;
+import com.example.paradox.ParadoxCommand;
+import com.example.paradox.Settings;
+import com.example.paradox.net.Wire;
+import com.example.paradox.nihil.Eraser;
+import com.example.paradox.nihil.Fence;
+import com.example.paradox.nihil.Excise;
+import com.example.paradox.nihil.Mend;
+import com.example.paradox.nihil.Nonbeing;
+import com.example.paradox.nihil.Origin;
+import com.example.paradox.nihil.Raw;
+import com.example.paradox.nihil.Veil;
+import com.example.paradox.nihil.Worlds;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.server.ServerLifecycleHooks;
+
+import java.lang.reflect.Field;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class Presence {
+    private static final double SCENE = 96;
+    private static final int SUSPECT = 160;
+
+    private static MinecraftServer current;
+    private static int lost;
+    private static long clock;
+    private static ParadoxBody body;
+    private static boolean mine;
+    private static int refused, pause;
+    @Keep private static Map<UUID, double[]> HELD = new ConcurrentHashMap<>();
+    @Keep private static Map<UUID, Map<Item, Long>> USED = new ConcurrentHashMap<>();
+    @Keep private static Map<UUID, int[]> TRIES = new HashMap<>();
+
+    private Presence() {}
+
+    public static boolean summon(ServerLevel level, double x, double y, double z, ServerPlayer by) {
+        adopt(level.getServer());
+        if (Axiom.active()) return false;
+        if (by != null) {
+            Vec3 look = by.getLookAngle();
+            double l = Math.sqrt(look.x * look.x + look.z * look.z);
+            if (l > 0.01) {
+                for (double d = 7; d >= 3; d--) {
+                    double tx = Math.floor(by.getX() + look.x / l * d) + 0.5, tz = Math.floor(by.getZ() + look.z / l * d) + 0.5;
+                    if (free(level, tx, y, tz) && free(level, tx, y + 1, tz)) {
+                        x = tx;
+                        z = tz;
+                        break;
+                    }
+                }
+            }
+        }
+        Axiom.begin(x, y, z, where(level));
+        HELD.clear();
+        for (ServerPlayer p : level.players()) {
+            double dx = p.getX() - x, dz = p.getZ() - z;
+            if (dx * dx + dz * dz < SCENE * SCENE) {
+                p.stopRiding();
+                HELD.put(p.getUUID(), new double[]{p.getX(), p.getY(), p.getZ()});
+            }
+        }
+        Wire.scene(level.getServer());
+        return true;
+    }
+
+    private static boolean free(ServerLevel level, double x, double y, double z) {
+        return level.isEmptyBlock(new BlockPos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)));
+    }
+
+    public static boolean end(MinecraftServer server) {
+        if (!Origin.calledBy(ParadoxCommand.class) || Origin.foreignCall()) return false;
+        return finish(server);
+    }
+
+    private static boolean finish(MinecraftServer server) {
+        adopt(server);
+        boolean was = Axiom.active();
+        Axiom.end();
+        HELD.clear();
+        USED.clear();
+        TRIES.clear();
+        Eraser.clear();
+        Fence.forgive();
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) recall(p);
+        if (body != null) {
+            mine = true;
+            try {
+                body.discard();
+            } finally {
+                mine = false;
+            }
+            body = null;
+        }
+        Wire.scene(server);
+        return was;
+    }
+
+    public static String describe() {
+        Axiom.View v = Axiom.view();
+        return v.active() ? String.format("%.0f %.0f %.0f (%d)", v.x(), v.y(), v.z(), v.age()) : "-";
+    }
+
+    private static long where(ServerLevel level) {
+        return Axiom.where(level.dimension().location().toString());
+    }
+
+    private static boolean adopt(MinecraftServer server) {
+        Path file = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).toAbsolutePath().getParent().resolve("data").resolve("paradox.bin");
+        if (server == current) {
+            Axiom.at(file);
+            return true;
+        }
+        if (server != ServerLifecycleHooks.getCurrentServer()) return false;
+        if (server == Mend.server()) {
+            current = server;
+            Axiom.at(file);
+            return true;
+        }
+        current = server;
+        Mend.server(server);
+        lost = 0;
+        body = null;
+        refused = pause = 0;
+        HELD.clear();
+        USED.clear();
+        TRIES.clear();
+        Eraser.clear();
+        Axiom.open(file);
+        Fence.open(file, server::isRunning);
+        Fence.protect(file);
+        return true;
+    }
+
+    private static final String AWAY = "paradoxAway";
+
+    private static void exile(ServerPlayer p) {
+        CompoundTag t = p.getPersistentData();
+        if (!t.contains(AWAY)) t.putInt(AWAY, p.gameMode.getGameModeForPlayer().getId());
+        p.setGameMode(GameType.SPECTATOR);
+    }
+
+    private static void recall(ServerPlayer p) {
+        CompoundTag t = p.getPersistentData();
+        if (!t.contains(AWAY)) return;
+        p.setGameMode(GameType.byId(t.getInt(AWAY)));
+        t.remove(AWAY);
+    }
+
+    public static boolean typed(ServerPlayer p, String command) {
+        if (p == null || command == null || !command.trim().replaceAll("\\s+", " ").equals("paradox end") || !p.hasPermissions(2)) return false;
+        MinecraftServer s = p.getServer();
+        if (s == null) return false;
+        if (s.isSameThread()) leave(s, p);
+        else s.execute(() -> leave(s, p));
+        return true;
+    }
+
+    private static void leave(MinecraftServer s, ServerPlayer p) {
+        boolean was = finish(s);
+        p.sendSystemMessage(Component.translatable(was ? "commands.paradox.end" : "commands.paradox.none"));
+    }
+
+    public static boolean holds(ServerPlayer p) {
+        return p != null && !HELD.isEmpty() && HELD.containsKey(p.getUUID());
+    }
+
+    public static boolean held(UUID id) { return HELD.containsKey(id); }
+
+    public static boolean acts(ServerPlayer p) {
+        if (holds(p)) return true;
+        if (p != null && Axiom.active()) {
+            Inventory inv = p.getInventory();
+            if (inv.selected >= 0 && inv.selected < inv.items.size()) used(p, Veil.in(inv.items.get(inv.selected)));
+            if (!inv.offhand.isEmpty()) used(p, Veil.in(inv.offhand.get(0)));
+        }
+        return false;
+    }
+
+    private static void used(ServerPlayer p, Item i) {
+        if (Veil.suspicious(i)) USED.computeIfAbsent(p.getUUID(), k -> new ConcurrentHashMap<>()).put(i, clock);
+    }
+
+    public static boolean lets(Object e, Entity.RemovalReason why) {
+        if (mine || e.getClass() != ParadoxBody.class || !(e instanceof ParadoxBody b) || b.level().isClientSide()) return true;
+        if (b != body || !Axiom.active()) return true;
+        if (why != Entity.RemovalReason.KILLED && why != Entity.RemovalReason.DISCARDED) return true;
+        blame();
+        return false;
+    }
+
+    public static boolean invited(Object e) {
+        if (e.getClass() != ParadoxBody.class || !(e instanceof ParadoxBody b) || b == body) return false;
+        if (b.level() instanceof ServerLevel level) {
+            Vec3 at = Nonbeing.place(b);
+            level.getServer().execute(() -> summon(level, at.x, Math.floor(at.y), at.z, null));
+        }
+        return true;
+    }
+
+    public static void struck(DamageSource source) {
+        Axiom.View v = Axiom.view();
+        if (!v.active()) return;
+        Entity from = source == null ? null : source.getEntity();
+        if (from instanceof ServerPlayer p) {
+            if (Veil.add(Veil.in(p.getMainHandItem()))) Wire.scene(current);
+        } else if (from != null && from.level() instanceof ServerLevel l) {
+            Eraser.erase(l, List.of(from));
+        }
+        Wire.denied(current, v);
+    }
+
+    private static void blame() {
+        boolean any = false;
+        for (Map<Item, Long> m : USED.values()) {
+            for (Map.Entry<Item, Long> e : m.entrySet()) if (clock - e.getValue() <= SUSPECT) any |= Veil.add(e.getKey());
+        }
+        USED.clear();
+        if (any) Wire.scene(current);
+    }
+
+    public static void tick(MinecraftServer server) {
+        if (!Worlds.ours(server)) return;
+        Mend.restore();
+        Settings.keep();
+        Nonbeing.wake();
+        Veil.wake();
+        if (!adopt(server)) return;
+        clock++;
+        if (clock % 100 == 1) ParadoxCommand.ensure(server);
+        Axiom.View v = Axiom.view();
+        Fence.watch(v.active());
+        Eraser.tick(server, v.active() && v.age() >= Timeline.FREE, Settings.erasePlain);
+        if (!v.active()) {
+            if (clock % 20 == 0) for (ServerPlayer p : server.getPlayerList().getPlayers()) recall(p);
+            return;
+        }
+        ServerLevel level = null;
+        for (ServerLevel l : Worlds.of(server)) if (where(l) == v.where()) level = l;
+        if (level == null) {
+            if (++lost > 100) {
+                lost = 0;
+                List<ServerPlayer> l = server.getPlayerList().getPlayers();
+                ServerLevel to = l.isEmpty() ? server.overworld() : l.get(0).serverLevel();
+                if (l.isEmpty()) Axiom.move(v.x(), v.y(), v.z(), where(to));
+                else Axiom.move(l.get(0).getX() + 6, l.get(0).getY(), l.get(0).getZ(), where(to));
+            }
+            return;
+        }
+        lost = 0;
+        long age = v.age();
+        if (age < Timeline.FREE) hold(level);
+        else if (!HELD.isEmpty()) HELD.clear();
+
+        double[] at = {v.x(), v.y(), v.z()};
+        if (age >= Timeline.FREE) hunt(level, v, at);
+        Axiom.step(at[0], at[1], at[2]);
+        embody(level, at, age);
+        if (clock % 5 == 0) Wire.scene(server);
+    }
+
+    private static void hold(ServerLevel level) {
+        for (ServerPlayer p : level.players()) {
+            double[] a = HELD.get(p.getUUID());
+            if (a == null) continue;
+            p.setDeltaMovement(Vec3.ZERO);
+            p.fallDistance = 0;
+            double dx = p.getX() - a[0], dy = p.getY() - a[1], dz = p.getZ() - a[2];
+            if (dx * dx + dy * dy + dz * dz > 0.25) p.connection.teleport(a[0], a[1], a[2], p.getYRot(), p.getXRot());
+        }
+    }
+
+    private static void hunt(ServerLevel level, Axiom.View v, double[] at) {
+        double sight = Settings.sight, near = Double.MAX_VALUE;
+        List<Entity> seen = new ArrayList<>();
+        Entity next = null;
+        if (clock % 2 == 0) {
+            boolean here = false;
+            for (Entity e : Excise.everyone(level)) {
+                if (e == body) here = true;
+                if (Nonbeing.exempt(e)) continue;
+                boolean again = Nonbeing.test(e);
+                if (again) Eraser.back(e);
+                Vec3 p = Nonbeing.place(e);
+                double d = distance(p, at);
+                boolean nowhere = !(Math.abs(p.x) < 3.0E7 && Math.abs(p.y) < 1.0E5 && Math.abs(p.z) < 3.0E7);
+                boolean strange = Origin.foreign(e.getClass());
+                if (again || nowhere && strange || d < sight * sight && !Eraser.spared(e) || strange && d < 512 * 512 && boss(e)) seen.add(e);
+                else if (d < near) {
+                    near = d;
+                    next = e;
+                }
+            }
+            if (body != null && !here && body.getRemovalReason() == null) lost();
+        }
+        if (!seen.isEmpty()) {
+            seen.sort((a, b) -> Double.compare(distance(Nonbeing.place(a), at), distance(Nonbeing.place(b), at)));
+            int n = seen.size() > 60 ? seen.size() : Math.max(1, seen.size() / 5);
+            List<Entity> now = new ArrayList<>(seen.subList(0, Math.min(n, seen.size())));
+            Vec3 aim = Nonbeing.place(now.get(0));
+            Axiom.struckAt(aim.x, aim.y, aim.z);
+            Eraser.erase(level, now);
+        }
+        ServerPlayer close = people(level, at, sight);
+        if (seen.isEmpty()) {
+            Vec3 to = close != null ? new Vec3(close.getX(), close.getY(), close.getZ()) : next != null && near < 192 * 192 ? Nonbeing.place(next) : null;
+            if (to != null) approach(at, to, close != null ? 7 : sight * 0.5);
+        }
+    }
+
+    public static void glimpse(ServerLevel level) {
+        if (clock % 2 == 0 || level.getServer() != current) return;
+        Axiom.View v = Axiom.view();
+        if (!v.active() || v.age() < Timeline.FREE || where(level) != v.where()) return;
+        double[] at = {v.x(), v.y(), v.z()};
+        List<Entity> seen = new ArrayList<>();
+        for (Entity e : Excise.everyone(level)) {
+            if (Nonbeing.exempt(e) || !Origin.foreign(e.getClass())) continue;
+            if (Nonbeing.test(e) || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || boss(e)) seen.add(e);
+        }
+        if (!seen.isEmpty()) Eraser.erase(level, seen);
+    }
+
+    private static boolean boss(Entity e) {
+        for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) if (!Raw.isStatic(f) && ServerBossEvent.class.isAssignableFrom(f.getType())) return true;
+        }
+        return false;
+    }
+
+    private static ServerPlayer people(ServerLevel level, double[] at, double sight) {
+        ServerPlayer best = null;
+        double least = 160 * 160;
+        for (ServerPlayer p : new ArrayList<>(level.players())) {
+            double d = distance(new Vec3(p.getX(), p.getY(), p.getZ()), at);
+            if (d < least) {
+                least = d;
+                best = p;
+            }
+            if (!Settings.erasePlayers || d > sight * sight || !p.gameMode.isSurvival() || p.isDeadOrDying() || p.tickCount < 60) continue;
+            int[] t = TRIES.computeIfAbsent(p.getUUID(), k -> new int[2]);
+            if (p.tickCount < t[1]) t[0] = 0;
+            if (t[0] >= 5) {
+                if (Origin.vanilla(p.getClass())) exile(p);
+                else {
+                    Nonbeing.outcast(p);
+                    Raw.drop(level.getServer().getPlayerList().getPlayers(), o -> o == p);
+                    Eraser.erase(level, List.of(p));
+                }
+                t[0] = 0;
+                continue;
+            }
+            if (t[0] > 0 && p.tickCount - t[1] < 30) continue;
+            t[0]++;
+            t[1] = p.tickCount;
+            Axiom.struckAt(p.getX(), p.getY() + 1, p.getZ());
+            if (Eraser.kill(p)) {
+                t[0] = 0;
+                Wire.mark(level, p);
+            } else {
+                Inventory v = p.getInventory();
+                boolean any = false;
+                for (List<ItemStack> l : List.of(v.items, v.armor, v.offhand)) for (ItemStack s : l) any |= Veil.add(Veil.in(s));
+                if (any) Wire.scene(current);
+            }
+        }
+        return best;
+    }
+
+    private static double distance(Vec3 p, double[] a) {
+        double x = p.x - a[0], y = p.y - a[1], z = p.z - a[2];
+        double d = x * x + y * y + z * z;
+        return Double.isNaN(d) ? Double.MAX_VALUE : d;
+    }
+
+    private static void approach(double[] at, Vec3 to, double keep) {
+        double x = to.x - at[0], y = to.y - at[1], z = to.z - at[2];
+        double l = Math.sqrt(x * x + z * z);
+        if (l > keep) {
+            double s = Math.min(0.3, (l - keep) * 0.03) / l;
+            at[0] += x * s;
+            at[2] += z * s;
+        }
+        at[1] += Math.max(-0.12, Math.min(0.12, y * 0.05));
+    }
+
+    private static void embody(ServerLevel level, double[] at, long age) {
+        if (age < Timeline.DESCENT) return;
+        double y = at[1] + Timeline.height(age);
+        if (body != null && body.getRemovalReason() == null && body.level() == level) {
+            body.setPos(at[0], y, at[2]);
+            return;
+        }
+        body = null;
+        if (pause-- > 0 || !level.isLoaded(new BlockPos((int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2])))) return;
+        ParadoxBody b = new ParadoxBody(Paradox.BODY.get(), level);
+        b.setPos(at[0], y, at[2]);
+        body = b;
+        if (level.addFreshEntity(b)) {
+            refused = 0;
+        } else {
+            body = null;
+            refused++;
+            blame();
+            pause = Math.min(200, 10 * refused);
+        }
+    }
+
+    private static void lost() {
+        body = null;
+        pause = 5;
+        blame();
+    }
+}

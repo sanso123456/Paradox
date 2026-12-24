@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.example.paradox.mixin",
+  "plugin": "com.example.paradox.weave.ParadoxWeaver",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "LookupMark",
+    "TickListMark",
+    "SectionMark",
+    "WorldMark",
+    "ExistenceMark",
+    "HarmMark",
+    "ClockMark",
+    "HandMark",
+    "StackMark"
+  ],
+  "client": [
+    "client.ClientClockMark",
+    "client.FrameMark",
+    "client.SceneryMark",
+    "client.TooltipMark",
+    "client.WorldMark"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

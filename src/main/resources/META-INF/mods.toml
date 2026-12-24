@@ -1,0 +1,26 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "paradox"
+version = "1.0.0"
+displayName = "Paradox"
+description = '''
+A being made of black and white noise. It cannot be removed, and it removes everything else.
+Sounds were generated with mirelo.ai.
+'''
+
+[[dependencies.paradox]]
+modId = "forge"
+mandatory = true
+versionRange = "[47,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.paradox]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.20.1,1.21)"
+ordering = "NONE"
+side = "BOTH"

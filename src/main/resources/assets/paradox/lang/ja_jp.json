@@ -1,0 +1,17 @@
+{
+  "entity.paradox.paradox": "Paradox",
+  "item.paradox.paradox_spawn_egg": "Paradox",
+  "subtitles.paradox.close": "視界が閉じる",
+  "subtitles.paradox.ground": "地面が白く染まる",
+  "subtitles.paradox.rift": "時空が裂ける",
+  "subtitles.paradox.descent": "何かが降りてくる",
+  "subtitles.paradox.land": "何かが降り立つ",
+  "subtitles.paradox.hum": "Paradoxのノイズ",
+  "subtitles.paradox.erase": "存在が消える",
+  "subtitles.paradox.deny": "攻撃が届かない",
+  "commands.paradox.summon": "Paradoxが来ます",
+  "commands.paradox.already": "Paradoxはすでにいます",
+  "commands.paradox.end": "Paradoxは去りました。封じられていたものも戻ります",
+  "commands.paradox.none": "Paradoxはいません（封じられていたものは戻しました）",
+  "commands.paradox.status": "Paradox: %s / 消去の記録: %s / 封じたアイテム: %s"
+}

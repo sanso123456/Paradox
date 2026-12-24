@@ -1,0 +1,17 @@
+{
+  "entity.paradox.paradox": "Paradox",
+  "item.paradox.paradox_spawn_egg": "Paradox",
+  "subtitles.paradox.close": "Sight closes",
+  "subtitles.paradox.ground": "The ground turns white",
+  "subtitles.paradox.rift": "Space tears",
+  "subtitles.paradox.descent": "Something descends",
+  "subtitles.paradox.land": "Something lands",
+  "subtitles.paradox.hum": "Paradox noise",
+  "subtitles.paradox.erase": "Something ceases to be",
+  "subtitles.paradox.deny": "A blow goes nowhere",
+  "commands.paradox.summon": "Paradox is coming",
+  "commands.paradox.already": "Paradox is already here",
+  "commands.paradox.end": "Paradox has left. What it refused is allowed again",
+  "commands.paradox.none": "There is no Paradox (refusals were lifted)",
+  "commands.paradox.status": "Paradox: %s / erased: %s / veiled items: %s"
+}
