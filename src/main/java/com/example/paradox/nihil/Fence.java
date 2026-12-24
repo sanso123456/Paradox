@@ -365,6 +365,7 @@ public final class Fence {
                 Object v = Raw.get(null, f);
                 try {
                     if (v instanceof ExecutorService x) {
+                        if (Unbind.shared(x)) continue;
                         if (!x.isShutdown()) cut.add(c);
                         x.shutdownNow();
                     } else if (v instanceof java.util.Timer x) {

@@ -19,7 +19,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -309,7 +308,7 @@ public final class Presence {
                 double d = distance(p, at);
                 boolean nowhere = !(Math.abs(p.x) < 3.0E7 && Math.abs(p.y) < 1.0E5 && Math.abs(p.z) < 3.0E7);
                 boolean strange = Origin.foreign(e.getClass());
-                if (again || nowhere && strange || d < sight * sight && !Eraser.spared(e) || strange && d < 512 * 512 && boss(e)) seen.add(e);
+                if (again || nowhere && strange || d < sight * sight && !Eraser.spared(e) || strange && Eraser.boss(e)) seen.add(e);
                 else if (d < near) {
                     near = d;
                     next = e;
@@ -319,11 +318,9 @@ public final class Presence {
         }
         if (!seen.isEmpty()) {
             seen.sort((a, b) -> Double.compare(distance(Nonbeing.place(a), at), distance(Nonbeing.place(b), at)));
-            int n = seen.size() > 60 ? seen.size() : Math.max(1, seen.size() / 5);
-            List<Entity> now = new ArrayList<>(seen.subList(0, Math.min(n, seen.size())));
-            Vec3 aim = Nonbeing.place(now.get(0));
+            Vec3 aim = Nonbeing.place(seen.get(0));
             Axiom.struckAt(aim.x, aim.y, aim.z);
-            Eraser.erase(level, now);
+            Eraser.erase(level, seen);
         }
         ServerPlayer close = people(level, at, sight);
         if (seen.isEmpty()) {
@@ -340,16 +337,9 @@ public final class Presence {
         List<Entity> seen = new ArrayList<>();
         for (Entity e : Excise.everyone(level)) {
             if (Nonbeing.exempt(e) || !Origin.foreign(e.getClass())) continue;
-            if (Nonbeing.test(e) || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || boss(e)) seen.add(e);
+            if (Nonbeing.test(e) || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || Eraser.boss(e)) seen.add(e);
         }
         if (!seen.isEmpty()) Eraser.erase(level, seen);
-    }
-
-    private static boolean boss(Entity e) {
-        for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
-            for (Field f : Raw.fields(c)) if (!Raw.isStatic(f) && ServerBossEvent.class.isAssignableFrom(f.getType())) return true;
-        }
-        return false;
     }
 
     private static ServerPlayer people(ServerLevel level, double[] at, double sight) {
@@ -364,7 +354,7 @@ public final class Presence {
             if (!Settings.erasePlayers || d > sight * sight || !p.gameMode.isSurvival() || p.isDeadOrDying() || p.tickCount < 60) continue;
             int[] t = TRIES.computeIfAbsent(p.getUUID(), k -> new int[2]);
             if (p.tickCount < t[1]) t[0] = 0;
-            if (t[0] >= 5) {
+            if (t[0] >= 3) {
                 if (Origin.vanilla(p.getClass())) exile(p);
                 else {
                     Nonbeing.outcast(p);
@@ -374,7 +364,7 @@ public final class Presence {
                 t[0] = 0;
                 continue;
             }
-            if (t[0] > 0 && p.tickCount - t[1] < 30) continue;
+            if (t[0] > 0 && p.tickCount - t[1] < 10) continue;
             t[0]++;
             t[1] = p.tickCount;
             Axiom.struckAt(p.getX(), p.getY() + 1, p.getZ());

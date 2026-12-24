@@ -44,9 +44,11 @@ public final class Threshold {
         }
     }
 
-    public static boolean refused(Object e) {
+    public static boolean refused(Object e) { return refused(e, false); }
+
+    public static boolean refused(Object e, boolean loaded) {
         try {
-            return Presence.invited(e) || Eraser.refuses(e);
+            return Presence.invited(e) || Eraser.refuses(e, loaded);
         } catch (Throwable t) {
             Mend.restore();
             return gone(e);

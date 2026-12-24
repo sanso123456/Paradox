@@ -15,11 +15,15 @@ import net.minecraft.world.level.dimension.end.EndDragonFight;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.entity.PartEntity;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -29,7 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class Eraser {
-    private static final int RECENT = 200;
+    private static final int RECENT = 200, GRUDGE = 1200, LIMIT = 5, KIN = 256;
     @Keep private static Field REMOVED = Raw.typed(Entity.class, Entity.RemovalReason.class);
     @Keep private static Field CALLBACK = Raw.typed(Entity.class, EntityInLevelCallback.class);
     @Keep private static Field VEHICLE = Raw.named(Entity.class, "vehicle", "f_19824_");
@@ -49,6 +53,7 @@ public final class Eraser {
         Set<Entity> exact = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Entity e : who) if (!Nonbeing.exempt(e)) exact.add(e);
         if (exact.isEmpty()) return;
+        kin(exact);
         List<ServerPlayer> players = level.getServer().getPlayerList().getPlayers();
         Set<UUID> ids = new HashSet<>();
         int[] net = new int[exact.size()];
@@ -57,7 +62,7 @@ public final class Eraser {
         for (Entity e : exact) {
             boolean vanilla = Nonbeing.vanilla(e.getClass());
             if (vanilla) farewell(level, e);
-            else noted(e);
+            else if (!(e instanceof PartEntity)) noted(e);
             Vec3 at = Nonbeing.place(e);
             float w = 0.6F, h = 1.0F;
             net[n] = Nonbeing.net(e);
@@ -96,6 +101,47 @@ public final class Eraser {
         }
     }
 
+    private static void kin(Set<Entity> all) {
+        Deque<Entity> todo = new ArrayDeque<>(all);
+        int more = 0;
+        for (Entity e; (e = todo.poll()) != null && more < KIN; ) {
+            List<Entity> tied = new ArrayList<>();
+            try {
+                if (e.getParts() != null) tied.addAll(Arrays.asList(e.getParts()));
+            } catch (Throwable ignored) {
+            }
+            if (e instanceof PartEntity<?> part) tied.add(part.getParent());
+            if (Origin.foreign(e.getClass()) && boss(e)) {
+                String family = Origin.family(e.getClass());
+                for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
+                    for (Field f : Raw.fields(c)) {
+                        if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                        Object v = Raw.get(e, f);
+                        if (v instanceof Entity) own(v, family, tied);
+                        else if (v instanceof Collection<?> k && k.size() < KIN) for (Object o : Raw.inside(k)) own(o, family, tied);
+                        else if (v instanceof Object[] a && a.length < KIN) for (Object o : a) own(o, family, tied);
+                    }
+                }
+            }
+            for (Entity t : tied) {
+                if (t == null || Nonbeing.exempt(t) || !all.add(t)) continue;
+                todo.add(t);
+                more++;
+            }
+        }
+    }
+
+    private static void own(Object o, String family, List<Entity> to) {
+        if (o instanceof Entity x && Origin.foreign(x.getClass()) && Origin.family(x.getClass()).equals(family)) to.add(x);
+    }
+
+    public static boolean boss(Entity e) {
+        for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) if (!Raw.isStatic(f) && ServerBossEvent.class.isAssignableFrom(f.getType())) return true;
+        }
+        return false;
+    }
+
     private static void noted(Entity e) {
         if (Nonbeing.test(e) || INVITED.remove(System.identityHashCode(e))) return;
         int[] l = LATELY.get(e.getClass()), f = RETURNS.get(Origin.family(e.getClass()));
@@ -119,26 +165,36 @@ public final class Eraser {
         for (Class<?> c = e.getClass(); c != null && c != Entity.class; c = c.getSuperclass()) {
             for (Field f : Raw.fields(c)) {
                 if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
-                if (Raw.get(e, f) instanceof ServerBossEvent bar) {
+                Object v = Raw.get(e, f);
+                if (v instanceof ServerBossEvent bar) {
                     try {
                         bar.removeAllPlayers();
+                        bar.setVisible(false);
                     } catch (Throwable ignored) {
                     }
+                } else if (Origin.foreign(c)) {
+                    Unbind.still(v);
                 }
             }
         }
+        if (!Origin.foreign(e.getClass())) return;
+        try {
+            Raw.unregister(MinecraftForge.EVENT_BUS, e);
+        } catch (Throwable ignored) {
+        }
     }
 
-    public static boolean refuses(Object o) {
+    public static boolean refuses(Object o, boolean loaded) {
         if (!(o instanceof Entity e) || Nonbeing.exempt(e)) return false;
+        boolean kept = loaded && !Origin.foreignCall();
         if (Nonbeing.test(e)) {
-            back(e);
+            if (!kept) back(e);
             return true;
         }
         if (!Origin.foreign(e.getClass()) || !(e instanceof LivingEntity)) return false;
         int[] l = LATELY.get(e.getClass());
-        if (l == null || clock - l[0] > RECENT) return false;
-        if (invited()) {
+        if (l == null || clock - l[0] > (boss(e) && Origin.foreignCall() ? GRUDGE : RECENT)) return false;
+        if (kept || invited()) {
             INVITED.add(System.identityHashCode(e));
             return false;
         }
@@ -156,9 +212,9 @@ public final class Eraser {
             unbind = true;
         }
         int[] f = RETURNS.computeIfAbsent(Origin.family(e.getClass()), k -> new int[2]);
-        if (clock - f[0] > RECENT) f[1] = 0;
+        if (clock - f[0] > GRUDGE) f[1] = 0;
         f[0] = clock;
-        if (++f[1] == 8) {
+        if (++f[1] == LIMIT) {
             Fence.seal(e.getClass());
             Nonbeing.family(e.getClass());
             Unbind.blame(e.getClass());
@@ -177,8 +233,9 @@ public final class Eraser {
     public static void tick(MinecraftServer server, boolean active, boolean plain) {
         clock++;
         if (!active) return;
-        boolean now = unbind && clock % 5 == 0;
-        if (!now && clock % 20 != 0) return;
+        if (clock % 5 != 0) return;
+        boolean now = unbind, full = clock % 20 == 0;
+        if (!now && !full && !Nonbeing.active()) return;
         if (now) unbind = false;
         Set<UUID> known = new HashSet<>();
         List<Object> saved = new ArrayList<>(), holders = new ArrayList<>();
@@ -199,7 +256,7 @@ public final class Eraser {
             holders.add(p);
         }
         living = known;
-        if (!plain && !now) return;
+        if (!now && !(plain && full)) return;
         Unbind u = Unbind.run(now ? 40 : 10, plain, known, saved, holders);
         if (!u.found.isEmpty()) System.out.println("[Paradox] " + u.found.size() + " being(s) that were not entities are gone");
     }
@@ -212,6 +269,10 @@ public final class Eraser {
         ServerLevel level = p.serverLevel();
         Set<Entity> before = Excise.everyone(level);
         try {
+            p.removeAllEffects();
+            p.setAbsorptionAmount(0);
+            p.setInvulnerable(false);
+            p.invulnerableTime = 0;
             p.kill();
             if (!p.isDeadOrDying()) p.hurt(level.damageSources().generic(), Float.MAX_VALUE);
             if (!p.isDeadOrDying()) {

@@ -99,7 +99,7 @@ public abstract class Loom {
     private static final Map<String, Pattern> TABLE = Map.ofEntries(
             Map.entry("Lookup", Loom::lookup),
             Map.entry("TickList", p -> p.is("(" + EACH + ")V") && p.filter(1, "each", EACH)),
-            Map.entry("Section", p -> p.is("(" + ACCESS + "Z)Z") && p.guard("refused", 0, 1)),
+            Map.entry("Section", p -> p.is("(" + ACCESS + "Z)Z") && section(p)),
             Map.entry("World", Loom::world),
             Map.entry("Existence", Loom::existence),
             Map.entry("Harm", p -> p.is("(" + SOURCE + "F)Z", "hurt", "m_6469_") && p.guard("watching", 0, 0)),
@@ -185,6 +185,21 @@ public abstract class Loom {
         String last = p.args[p.args.length - 1].getDescriptor();
         int slot = p.slots() - 1;
         return last.equals(UNTIL) ? p.filter(slot, "until", UNTIL) : last.equals(EACH) && p.filter(slot, "each", EACH);
+    }
+
+    private static boolean section(Piece p) {
+        p.load(1);
+        p.code.add(new VarInsnNode(Opcodes.ILOAD, 2));
+        p.ask(OUR, "refused", "(Ljava/lang/Object;Z)Z");
+        LabelNode go = new LabelNode();
+        p.code.add(new JumpInsnNode(Opcodes.IFEQ, go));
+        p.code.add(new InsnNode(Opcodes.ICONST_0));
+        p.back();
+        p.code.add(go);
+        p.code.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        p.call();
+        p.back();
+        return true;
     }
 
     private static boolean world(Piece p) {

@@ -217,7 +217,7 @@ public final class Unbind {
 
     private boolean bad(Object o) {
         if (o == null) return false;
-        if (o instanceof Entity) return Nonbeing.test(o);
+        if (o instanceof Entity e) return Nonbeing.test(e) || hidden(e);
         return being(o);
     }
 
@@ -320,16 +320,47 @@ public final class Unbind {
                     }
                 } else if (v instanceof Entity e && !Nonbeing.exempt(e)) {
                     Nonbeing.add(e);
-                } else if (v instanceof Thread t) {
-                    t.interrupt();
-                } else if (v instanceof java.util.concurrent.ExecutorService x) {
-                    try {
-                        x.shutdownNow();
-                    } catch (Throwable ignored) {
-                    }
+                } else {
+                    still(v);
                 }
             }
         }
+    }
+
+    static void still(Object v) {
+        try {
+            if (v instanceof Thread t) {
+                Object r = Raw.targetOf(t);
+                if (t != Thread.currentThread() && Origin.foreign(r != null ? r.getClass() : t.getClass())) t.interrupt();
+            } else if (v instanceof java.util.Timer x) {
+                x.cancel();
+            } else if (v instanceof java.util.concurrent.ExecutorService x) {
+                if (!shared(x)) x.shutdownNow();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static boolean shared(Object pool) {
+        if (pool == java.util.concurrent.ForkJoinPool.commonPool()) return true;
+        for (Field f : Raw.fields(net.minecraft.Util.class)) if (Raw.isStatic(f) && Raw.get(null, f) == pool) return true;
+        return false;
+    }
+
+    private boolean hidden(Entity e) {
+        if (!plain || !Origin.foreign(e.getClass()) || !(e instanceof net.minecraft.world.entity.LivingEntity) || Nonbeing.exempt(e)) return false;
+        UUID id = Nonbeing.id(e);
+        if (id == null || living.contains(id)) return false;
+        for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || !(Raw.get(e, f) instanceof ServerBossEvent bar) || bar.getPlayers().isEmpty()) continue;
+                Nonbeing.add(e);
+                hollow(e);
+                System.out.println("[Paradox] a being that hid outside the world is gone: " + e.getClass().getName());
+                return true;
+            }
+        }
+        return false;
     }
 
     private void listeners() {
