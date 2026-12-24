@@ -127,6 +127,7 @@ public abstract class Loom {
 
     public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {
         String kind = mixin.substring(mixin.lastIndexOf('.') + 1).replace("Mark", "");
+        if (kind.equals("Clock")) people(node);
         if (weave(node, kind) == 0) System.err.println("[Paradox] nothing to weave in " + target + " (" + kind + ")");
     }
 
@@ -195,6 +196,20 @@ public abstract class Loom {
         String last = p.args[p.args.length - 1].getDescriptor();
         int slot = p.slots() - 1;
         return last.equals(UNTIL) ? p.filter(slot, "until", UNTIL) : last.equals(EACH) && p.filter(slot, "each", EACH);
+    }
+
+    private static void people(ClassNode node) {
+        String type = "Lnet/minecraft/server/players/PlayerList;";
+        for (org.objectweb.asm.tree.MethodNode m : node.methods) {
+            if ((m.access & org.objectweb.asm.Opcodes.ACC_STATIC) != 0 || m.name.startsWith("<")) continue;
+            for (org.objectweb.asm.tree.AbstractInsnNode n : m.instructions.toArray()) {
+                if (n.getOpcode() != org.objectweb.asm.Opcodes.GETFIELD || !(n instanceof org.objectweb.asm.tree.FieldInsnNode f) || !f.desc.equals(type) || !f.owner.equals(node.name)) continue;
+                org.objectweb.asm.tree.InsnList l = new org.objectweb.asm.tree.InsnList();
+                l.add(new org.objectweb.asm.tree.MethodInsnNode(org.objectweb.asm.Opcodes.INVOKESTATIC, OUR, "people", "(Ljava/lang/Object;)Ljava/lang/Object;", false));
+                l.add(new org.objectweb.asm.tree.TypeInsnNode(org.objectweb.asm.Opcodes.CHECKCAST, "net/minecraft/server/players/PlayerList"));
+                m.instructions.insert(n, l);
+            }
+        }
     }
 
     private static boolean harm(Piece p) {

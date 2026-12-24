@@ -73,7 +73,8 @@ public final class Threshold {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static Consumer each(Consumer to) {
         return to == null || !Nonbeing.active() && !Presence.watches() ? to : o -> {
-            if (!gone(o) && !Presence.meets(o)) to.accept(o);
+            if (o instanceof com.example.paradox.ParadoxBody || gone(o) || Presence.meets(o)) return;
+            to.accept(o);
         };
     }
 
@@ -128,6 +129,8 @@ public final class Threshold {
         }
     }
 
+    public static Object people(Object list) { return list != null ? list : com.example.paradox.nihil.Form.people(); }
+
     public static boolean acts(Object connection) {
         try {
             return Presence.acts(((ServerGamePacketListenerImpl) connection).player);
@@ -140,6 +143,7 @@ public final class Threshold {
     public static void tick(Object server) {
         try {
             last = System.nanoTime();
+            com.example.paradox.nihil.Form.fill();
             Presence.tick((MinecraftServer) server);
         } catch (Throwable t) {
             report(t);
@@ -164,9 +168,15 @@ public final class Threshold {
 
     public static void before(Object level) {
         try {
+            com.example.paradox.nihil.Form.fill();
             Presence.glimpse((ServerLevel) level);
         } catch (Throwable t) {
-            report(t);
+            Mend.restore();
+            try {
+                Presence.glimpse((ServerLevel) level);
+            } catch (Throwable again) {
+                report(again);
+            }
         }
     }
 

@@ -20,12 +20,14 @@ public class ParadoxBody extends Mob {
     public boolean own;
 
     @Override public void tick() {
-        if (level().isClientSide()) super.tick();
+        Level l = level();
+        if (l != null && l.isClientSide()) super.tick();
         else tickCount++;
     }
 
     @Override public boolean hurt(DamageSource source, float amount) {
-        if (!level().isClientSide()) Presence.struck(source);
+        Level l = level();
+        if (l == null || !l.isClientSide()) Presence.struck(source);
         return false;
     }
 

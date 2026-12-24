@@ -240,7 +240,7 @@ public final class Presence {
     }
 
     public static boolean lets(Object e, Entity.RemovalReason why) {
-        if (mine || e.getClass() != ParadoxBody.class || !(e instanceof ParadoxBody b) || b.level().isClientSide()) return true;
+        if (mine || e.getClass() != ParadoxBody.class || !(e instanceof ParadoxBody b) || b.level() != null && b.level().isClientSide()) return true;
         if (b != body || !Axiom.active()) return true;
         if (why != Entity.RemovalReason.KILLED && why != Entity.RemovalReason.DISCARDED) return true;
         blame();
@@ -512,6 +512,7 @@ public final class Presence {
         }
         if (!in && b.getRemovalReason() == null && !Excise.everyone(level).contains(b)) in = Excise.admit(level, b);
         if (in) {
+            Form.wear(b);
             refused = 0;
         } else {
             body = null;

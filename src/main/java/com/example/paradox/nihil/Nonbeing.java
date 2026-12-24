@@ -99,6 +99,8 @@ public final class Nonbeing {
         MinecraftServer s = p.getServer();
         if (s == null) s = ServerLifecycleHooks.getCurrentServer();
         if (s == null) return false;
+        if (s.getPlayerList() == null) Form.fill();
+        if (s.getPlayerList() == null) return p.serverLevel().players().contains(p);
         for (Object o : Raw.inside(s.getPlayerList().getPlayers())) if (o == p) return true;
         return false;
     }
