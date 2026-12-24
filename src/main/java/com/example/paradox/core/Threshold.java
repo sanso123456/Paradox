@@ -74,7 +74,11 @@ public final class Threshold {
     public static Consumer each(Consumer to) {
         return to == null || !Nonbeing.active() && !Presence.watches() ? to : o -> {
             if (o instanceof com.example.paradox.ParadoxBody || gone(o) || Presence.meets(o)) return;
-            to.accept(o);
+            try {
+                to.accept(o);
+            } catch (Throwable t) {
+                if (!spare(t)) throw t;
+            }
         };
     }
 
@@ -130,6 +134,18 @@ public final class Threshold {
     }
 
     public static Object people(Object list) { return list != null ? list : com.example.paradox.nihil.Form.people(); }
+
+    private static long spared;
+
+    public static boolean spare(Throwable t) {
+        try {
+            if (!com.example.paradox.nihil.Root.theirs(t)) return false;
+            if (spared++ % 200 == 0) System.err.println("[Paradox] a mod that was cut off tried to take the game down with it: " + t);
+            return true;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
 
     public static boolean acts(Object connection) {
         try {

@@ -501,10 +501,12 @@ public final class Unbind {
             if (id == null || living.contains(id)) continue;
             if (!Nonbeing.test(e)) {
                 if (hidden(e)) {
+                    Root.rouse();
                     released++;
                     PULSE.remove(id);
                 }
             } else if (restless(id, print(e), 2)) {
+                Root.rouse();
                 PULSE.remove(id);
                 if (hostile(e.getClass())) Fence.seal(e.getClass());
                 blame(e.getClass());
@@ -523,6 +525,18 @@ public final class Unbind {
                 if (Raw.isStatic(f) || f.getType().isPrimitive() || !(Raw.get(server, f) instanceof java.util.Queue<?> q) || q.isEmpty()) continue;
                 Raw.drop(q, o -> o != null && carrier(o) && enemy(o, 0));
             }
+        }
+    }
+
+    static boolean enemy(String name) {
+        if (HOSTILE.isEmpty()) return false;
+        try {
+            int cut = name.indexOf("$$Lambda");
+            if (cut < 0) cut = name.indexOf('/');
+            Class<?> c = Class.forName(cut > 0 ? name.substring(0, cut) : name, false, Unbind.class.getClassLoader());
+            return hostile(c);
+        } catch (Throwable t) {
+            return false;
         }
     }
 

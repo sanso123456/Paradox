@@ -106,6 +106,7 @@ final class Heart extends Thread {
                             last = now;
                             beats++;
                             Thread.interrupted();
+                            com.example.paradox.nihil.Root.strike();
                             if (beats % 5 == 0 && truth[Axiom.ACTIVE] == 1 && home instanceof net.minecraft.server.MinecraftServer s) com.example.paradox.core.Threshold.pulse(s);
                             LockSupport.parkNanos(10_000_000);
                         }

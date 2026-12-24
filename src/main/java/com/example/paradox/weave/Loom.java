@@ -59,6 +59,28 @@ public abstract class Loom {
             code.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, node.name, inner, old.desc, false));
         }
 
+        final List<TryCatchBlockNode> nets = new ArrayList<>();
+
+        void safely() {
+            LabelNode from = new LabelNode(), to = new LabelNode(), caught = new LabelNode(), fine = new LabelNode(), done = new LabelNode();
+            code.add(from);
+            call();
+            code.add(to);
+            code.add(new JumpInsnNode(Opcodes.GOTO, done));
+            code.add(caught);
+            code.add(new FrameNode(Opcodes.F_SAME1, 0, null, 1, new Object[]{"java/lang/Throwable"}));
+            code.add(new InsnNode(Opcodes.DUP));
+            ask(OUR, "spare", "(Ljava/lang/Throwable;)Z");
+            code.add(new JumpInsnNode(Opcodes.IFNE, fine));
+            code.add(new InsnNode(Opcodes.ATHROW));
+            code.add(fine);
+            code.add(new FrameNode(Opcodes.F_SAME1, 0, null, 1, new Object[]{"java/lang/Throwable"}));
+            code.add(new InsnNode(Opcodes.POP));
+            code.add(done);
+            code.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            nets.add(new TryCatchBlockNode(from, to, caught, "java/lang/Throwable"));
+        }
+
         void back() { code.add(new InsnNode(ret.getOpcode(Opcodes.IRETURN))); }
 
         void unless(String question, String desc, int value, int... slots) {
@@ -144,6 +166,7 @@ public abstract class Loom {
             MethodNode out = new MethodNode(m.access, m.name, m.desc, m.signature,
                     m.exceptions == null ? null : m.exceptions.toArray(new String[0]));
             out.instructions = p.code;
+            out.tryCatchBlocks.addAll(p.nets);
             out.maxLocals = p.slots();
             out.maxStack = p.slots() + 4;
             m.name = p.inner;
@@ -171,7 +194,8 @@ public abstract class Loom {
     }
 
     private static boolean after(Piece p, String owner, String name, int... slots) {
-        p.call();
+        if (owner.equals(OUR)) p.safely();
+        else p.call();
         for (int s : slots) p.load(s);
         p.ask(owner, name, "(" + "Ljava/lang/Object;".repeat(slots.length) + ")V");
         p.back();

@@ -148,14 +148,41 @@ public final class Form {
                 Shape s = (Shape) o;
                 Class<?> now = s.it.getClass();
                 if (now == s.was || !Origin.foreign(now) || !s.was.isAssignableFrom(now)) continue;
-                sun.misc.Unsafe u = Raw.unsafe();
-                if (SHORT) u.putIntVolatile(s.it, WORD, (int) s.word);
-                else u.putLongVolatile(s.it, WORD, s.word);
                 Unbind.blame(now);
+                for (int i = 0; i < 6 && !settle(s, now, thread(all)); i++) java.util.concurrent.locks.LockSupport.parkNanos(300_000);
             }
             return all.toArray();
         } catch (Throwable t) {
             return mine;
+        }
+    }
+
+    private static Thread thread(List<Object> all) {
+        for (Object o : all) if (((Shape) o).it instanceof MinecraftServer s) return s.getRunningThread();
+        return null;
+    }
+
+    private static boolean inside(Thread t, Class<?> now) {
+        for (StackTraceElement f : t.getStackTrace()) {
+            for (Class<?> c = now; c != null && Origin.foreign(c); c = c.getSuperclass()) if (f.getClassName().equals(c.getName())) return true;
+        }
+        return false;
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static boolean settle(Shape s, Class<?> now, Thread t) {
+        if (s.it.getClass() != now) return true;
+        sun.misc.Unsafe u = Raw.unsafe();
+        boolean other = t != null && t != Thread.currentThread() && t.isAlive();
+        if (other && inside(t, now)) return false;
+        if (other) t.suspend();
+        try {
+            if (other && inside(t, now)) return false;
+            if (SHORT) u.putIntVolatile(s.it, WORD, (int) s.word);
+            else u.putLongVolatile(s.it, WORD, s.word);
+            return true;
+        } finally {
+            if (other) t.resume();
         }
     }
 
