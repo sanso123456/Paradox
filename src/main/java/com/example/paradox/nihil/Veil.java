@@ -38,12 +38,14 @@ public final class Veil {
     public static Set<Item> all() { return ITEMS; }
 
     public static void set(Iterable<Item> items) {
+        if (!Origin.calledByUs()) return;
         ITEMS.clear();
         items.forEach(ITEMS::add);
         any = !ITEMS.isEmpty();
     }
 
     public static void clear() {
+        if (!Origin.calledByUs()) return;
         any = false;
         ITEMS.clear();
     }

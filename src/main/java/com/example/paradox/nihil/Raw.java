@@ -16,6 +16,8 @@ import java.util.function.Predicate;
 public final class Raw {
     @Keep private static sun.misc.Unsafe U;
     @Keep private static MethodHandles.Lookup ALL;
+    @Keep private static MethodHandle OPEN;
+    @Keep private static MethodHandle OFFSET;
     @Keep private static Field[] NONE = new Field[0];
     @Keep private static Map<Class<?>, Field[]> FIELDS = new ConcurrentHashMap<>();
     @Keep private static Map<Field, Slot> SLOTS = new ConcurrentHashMap<>();
@@ -37,12 +39,29 @@ public final class Raw {
         }
         U = u;
         ALL = l;
+        MethodHandle open = null, offset = null;
+        try {
+            open = l.findVirtual(Class.class, "getDeclaredFields0", MethodType.methodType(Field[].class, boolean.class));
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> inner = Class.forName("jdk.internal.misc.Unsafe");
+            Object it = l.findStatic(inner, "getUnsafe", MethodType.methodType(inner)).invoke();
+            offset = l.findVirtual(inner, "objectFieldOffset", MethodType.methodType(long.class, Field.class)).bindTo(it);
+        } catch (Throwable ignored) {
+        }
+        OPEN = open;
+        OFFSET = offset;
     }
 
     private Raw() {}
 
     public static Field[] fields(Class<?> c) {
         return FIELDS.computeIfAbsent(c, k -> {
+            try {
+                if (OPEN != null) return (Field[]) OPEN.invoke(k, false);
+            } catch (Throwable ignored) {
+            }
             try {
                 return k.getDeclaredFields();
             } catch (Throwable t) {
@@ -61,6 +80,10 @@ public final class Raw {
             try {
                 return new Slot(st ? U.staticFieldBase(k) : null, st ? U.staticFieldOffset(k) : U.objectFieldOffset(k), null);
             } catch (Throwable t) {
+                try {
+                    if (!st && OFFSET != null) return new Slot(null, (long) OFFSET.invoke(k), null);
+                } catch (Throwable ignored) {
+                }
                 try {
                     return new Slot(null, -1, ALL.unreflectVarHandle(k));
                 } catch (Throwable x) {
@@ -123,6 +146,53 @@ public final class Raw {
         return null;
     }
 
+    static sun.misc.Unsafe unsafe() { return U; }
+
+    private static final int DEEP = 3, WIDE = 20000;
+
+    private static void buried(Object from, List<Object> entries, java.util.Set<Object> found) {
+        java.util.Map<Object, Integer> seen = new java.util.IdentityHashMap<>();
+        java.util.ArrayDeque<Object> todo = new java.util.ArrayDeque<>();
+        seen.put(from, 0);
+        todo.add(from);
+        for (Object o; (o = todo.poll()) != null && seen.size() < WIDE; ) {
+            int depth = seen.get(o);
+            for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : fields(c)) {
+                    if (isStatic(f) || f.getType().isPrimitive()) continue;
+                    Object v = get(o, f);
+                    if (v == null) continue;
+                    if (v instanceof Object[] a) {
+                        if (a.length < WIDE) for (Object x : a) leaf(x, depth, entries, found, seen, todo);
+                    } else if (v instanceof Map<?, ?> m && !Origin.foreign(v.getClass())) {
+                        if (seen.putIfAbsent(v, depth + 1) == null) for (Object e : inside(m.entrySet())) {
+                            if (e instanceof Map.Entry<?, ?> x && kept(x.getValue()) && found.add(x.getValue())) entries.add(new java.util.AbstractMap.SimpleImmutableEntry<>(x.getKey(), x.getValue()));
+                        }
+                    } else if (v instanceof Collection<?> k && !Origin.foreign(v.getClass())) {
+                        if (seen.putIfAbsent(v, depth + 1) == null) for (Object x : inside(k)) leaf(x, depth, entries, found, seen, todo);
+                    } else {
+                        leaf(v, depth, entries, found, seen, todo);
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean kept(Object o) {
+        return o instanceof net.minecraft.world.entity.Entity || o != null && o.getClass().getName().startsWith("net.minecraft.server.level.ChunkMap$");
+    }
+
+    private static void leaf(Object o, int depth, List<Object> entries, java.util.Set<Object> found, Map<Object, Integer> seen, java.util.ArrayDeque<Object> todo) {
+        if (o == null || o instanceof Class || o instanceof Thread) return;
+        if (kept(o)) {
+            if (found.add(o)) entries.add(new java.util.AbstractMap.SimpleImmutableEntry<>(null, o));
+        } else if (depth < DEEP && Origin.foreign(o.getClass()) && seen.putIfAbsent(o, depth + 1) == null) {
+            todo.add(o);
+        }
+    }
+
+    private static java.util.Set<Object> identity() { return java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()); }
+
     private static Object base(Object self, String name, MethodType type, Object... args) throws Throwable {
         Class<?> c = self.getClass();
         while (!c.getName().startsWith("java.") && !c.getName().startsWith("it.unimi.dsi.")) c = c.getSuperclass();
@@ -152,6 +222,17 @@ public final class Raw {
 
     public static Object[] entries(Map<?, ?> m) {
         if (Origin.foreign(m.getClass())) {
+            List<Object> all = new ArrayList<>(java.util.Arrays.asList(shown(m)));
+            java.util.Set<Object> found = identity();
+            for (Object o : all) if (o instanceof Map.Entry<?, ?> e) found.add(e.getValue());
+            buried(m, all, found);
+            return all.toArray();
+        }
+        return shown(m);
+    }
+
+    private static Object[] shown(Map<?, ?> m) {
+        if (Origin.foreign(m.getClass())) {
             for (String n : new String[]{"entrySet", "int2ObjectEntrySet", "long2ObjectEntrySet"}) {
                 try {
                     if (ask(m, n) instanceof Collection<?> c) {
@@ -163,10 +244,28 @@ public final class Raw {
                 }
             }
         }
-        return inside(m.entrySet());
+        try {
+            return inside(m.entrySet());
+        } catch (Throwable t) {
+            return new Object[0];
+        }
     }
 
     public static Object[] inside(Collection<?> c) {
+        Object[] seen = shown(c);
+        if (!Origin.foreign(c.getClass())) return seen;
+        java.util.Set<Object> found = identity();
+        List<Object> all = new ArrayList<>(), more = new ArrayList<>();
+        for (Object o : seen) {
+            all.add(o);
+            found.add(o);
+        }
+        buried(c, more, found);
+        for (Object o : more) all.add(((Map.Entry<?, ?>) o).getValue());
+        return all.toArray();
+    }
+
+    private static Object[] shown(Collection<?> c) {
         try {
             return (Object[]) base(c, "toArray", MethodType.methodType(Object[].class));
         } catch (Throwable t) {
@@ -196,7 +295,38 @@ public final class Raw {
                 if (v instanceof Collection<?> in && in != c && !clean(in, which)) drop(in, which);
             }
         }
-        return clean(c, which);
+        return clean(c, which) || Origin.foreign(c.getClass()) && scrub(c, which) && clean(c, which);
+    }
+
+    private static boolean scrub(Object from, Predicate<Object> which) {
+        java.util.Set<Object> seen = identity();
+        java.util.ArrayDeque<Object> todo = new java.util.ArrayDeque<>();
+        seen.add(from);
+        todo.add(from);
+        boolean any = false;
+        for (Object o; (o = todo.poll()) != null && seen.size() < 256; ) {
+            for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : fields(c)) {
+                    if (isStatic(f) || f.getType().isPrimitive()) continue;
+                    Object v = get(o, f);
+                    if (v == null || v instanceof Class || v instanceof Thread) continue;
+                    if (kept(v)) {
+                        if (which.test(v)) any |= put(o, f, null);
+                    } else if (v instanceof Object[] a) {
+                        for (int i = 0; i < a.length; i++) {
+                            if (a[i] == null || !kept(a[i]) || !which.test(a[i])) continue;
+                            a[i] = null;
+                            any = true;
+                        }
+                    } else if (v instanceof Map<?, ?> m && !Origin.foreign(v.getClass())) {
+                        for (Object e : inside(m.entrySet())) if (e instanceof Map.Entry<?, ?> x && kept(x.getValue()) && which.test(x.getValue())) any |= drop(m, x.getKey());
+                    } else if (Origin.foreign(v.getClass()) && seen.add(v)) {
+                        todo.add(v);
+                    }
+                }
+            }
+        }
+        return any;
     }
 
     private static boolean clean(Collection<?> c, Predicate<Object> which) {
@@ -226,7 +356,11 @@ public final class Raw {
         try {
             return (boolean) base(m, "containsKey", MethodType.methodType(boolean.class, Object.class), key);
         } catch (Throwable t) {
-            return m.containsKey(key);
+            try {
+                return m.containsKey(key);
+            } catch (Throwable x) {
+                return true;
+            }
         }
     }
 

@@ -70,7 +70,7 @@ public final class Unbind {
                     if (!bad(v)) into(v, 0);
                     else {
                         release(v);
-                        if (!Modifier.isFinal(f.getModifiers())) cuts.add(() -> Raw.put(holder, f, null));
+                        if (loose(f)) cuts.add(() -> Raw.put(holder, f, null));
                     }
                 } else if (v instanceof Collection || v instanceof Object[] || v instanceof Map<?, ?> m && !(m instanceof it.unimi.dsi.fastutil.longs.Long2ObjectMap)) {
                     into(v, 1);
@@ -122,6 +122,10 @@ public final class Unbind {
         return !HOSTILE.isEmpty() && Origin.foreign(c) && HOSTILE.contains(Origin.family(c));
     }
 
+    private static boolean loose(Field f) {
+        return !Modifier.isFinal(f.getModifiers()) || hostile(f.getDeclaringClass());
+    }
+
     private static List<Class<?>> mods() {
         List<Class<?>> all = Raw.classes(Unbind.class.getClassLoader());
         if (all.size() != known) {
@@ -140,7 +144,7 @@ public final class Unbind {
             into(v, 0);
         } else {
             release(v);
-            if (!Modifier.isFinal(f.getModifiers())) cuts.add(() -> Raw.put(null, f, null));
+            if (loose(f)) cuts.add(() -> Raw.put(null, f, null));
         }
     }
 
@@ -208,7 +212,7 @@ public final class Unbind {
                     Object w = Raw.get(v, f);
                     if (bad(w)) {
                         release(w);
-                        if (!Modifier.isFinal(f.getModifiers())) cuts.add(() -> Raw.put(o, f, null));
+                        if (loose(f)) cuts.add(() -> Raw.put(o, f, null));
                     } else into(w, depth + 1);
                 }
             }
@@ -347,20 +351,22 @@ public final class Unbind {
         return false;
     }
 
+    @Keep private static Field LEVEL = Raw.typed(Entity.class, net.minecraft.world.level.Level.class);
+
     private boolean hidden(Entity e) {
         if (!plain || !Origin.foreign(e.getClass()) || !(e instanceof net.minecraft.world.entity.LivingEntity) || Nonbeing.exempt(e)) return false;
         UUID id = Nonbeing.id(e);
         if (id == null || living.contains(id)) return false;
-        for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
-            for (Field f : Raw.fields(c)) {
-                if (Raw.isStatic(f) || !(Raw.get(e, f) instanceof ServerBossEvent bar) || bar.getPlayers().isEmpty()) continue;
-                Nonbeing.add(e);
-                hollow(e);
-                System.out.println("[Paradox] a being that hid outside the world is gone: " + e.getClass().getName());
-                return true;
-            }
+        boolean shows = LEVEL != null && Raw.get(e, LEVEL) instanceof net.minecraft.server.level.ServerLevel && restless(id, e.tickCount * 31L + Nonbeing.place(e).hashCode());
+        for (Class<?> c = e.getClass(); !shows && Origin.foreign(c); c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) shows |= !Raw.isStatic(f) && Raw.get(e, f) instanceof ServerBossEvent bar && !bar.getPlayers().isEmpty();
         }
-        return false;
+        if (!shows) return false;
+        Nonbeing.add(e);
+        blame(e.getClass());
+        hollow(e);
+        System.out.println("[Paradox] a being that hid outside the world is gone: " + e.getClass().getName());
+        return true;
     }
 
     private void listeners() {

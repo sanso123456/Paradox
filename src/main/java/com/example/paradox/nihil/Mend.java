@@ -21,14 +21,19 @@ public final class Mend {
     private Mend() {}
 
     private static sun.misc.Unsafe unsafe() throws ReflectiveOperationException {
-        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        f.setAccessible(true);
-        return (sun.misc.Unsafe) f.get(null);
+        try {
+            Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            return (sun.misc.Unsafe) f.get(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            if (Raw.unsafe() == null) throw e;
+            return Raw.unsafe();
+        }
     }
 
     private static Kept kept(sun.misc.Unsafe u, boolean make) {
         try {
-            Field f = MinecraftServer.class.getDeclaredField(PLACE);
+            Field f = Raw.named(MinecraftServer.class, PLACE);
             Object b = u.staticFieldBase(f);
             long o = u.staticFieldOffset(f);
             Object v = u.getObjectVolatile(b, o);

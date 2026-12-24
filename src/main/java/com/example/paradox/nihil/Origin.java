@@ -55,6 +55,13 @@ public final class Origin {
                         && !k.getName().startsWith("jdk.internal.reflect.") && !k.getName().startsWith("java.lang.invoke.")).findFirst().orElse(null)) == c;
     }
 
+    public static boolean calledByUs() {
+        Class<?> who = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(s -> s.map(StackWalker.StackFrame::getDeclaringClass).skip(2).filter(k -> !k.getName().startsWith("java.lang.reflect.")
+                        && !k.getName().startsWith("jdk.internal.reflect.") && !k.getName().startsWith("java.lang.invoke.")).findFirst().orElse(null));
+        return who != null && who.getName().startsWith("com.example.paradox.") && who.getModule() == Origin.class.getModule();
+    }
+
     public static boolean foreignCall() {
         return StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
                 .walk(s -> s.map(StackWalker.StackFrame::getDeclaringClass).anyMatch(Origin::foreign));

@@ -31,6 +31,13 @@ public final class Excise {
     private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Deque<Object> todo = new ArrayDeque<>();
     private int cut;
+    private final Map<Object, Integer> wild = new IdentityHashMap<>();
+    private Object home;
+    private boolean strange;
+
+    private interface Put {
+        boolean put(Object v);
+    }
 
     private Excise(Predicate<Entity> which, Set<UUID> ids) {
         this.which = which;
@@ -60,11 +67,13 @@ public final class Excise {
     }
 
     private void run(Object level) {
+        home = level;
         seen.add(level);
         for (Class<?> c = level.getClass(); c != null && !c.getName().equals("net.minecraft.world.level.Level"); c = c.getSuperclass()) {
             open(level, c);
         }
         for (Object o; (o = todo.poll()) != null; ) {
+            strange = wild.containsKey(o);
             for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) open(o, c);
         }
     }
@@ -72,23 +81,33 @@ public final class Excise {
     private void open(Object owner, Class<?> c) {
         for (Field f : Raw.fields(c)) {
             if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
-            look(owner, f, Raw.get(owner, f));
+            Object v = Raw.get(owner, f);
+            look(x -> Raw.put(owner, f, x), v);
+            if (v == null || seen.contains(v) || v instanceof Entity || !Origin.foreign(v.getClass()) || v instanceof Class || v instanceof Thread) continue;
+            if (!Origin.foreign(c) && (Origin.foreign(f.getType()) || f.getType() == Object.class)) continue;
+            int depth = wild.getOrDefault(owner, 0);
+            if (depth >= 3 || wild.size() > 4096) continue;
+            seen.add(v);
+            wild.put(v, depth + 1);
+            todo.add(v);
         }
     }
 
-    private void look(Object owner, Field f, Object v) {
+    private void look(Put put, Object v) {
         if (v == null || v instanceof Entity) return;
         if (v instanceof Map<?, ?> m) {
-            if (seen.add(v)) map(owner, f, m);
+            if (seen.add(v)) map(put, m);
         } else if (room(v)) {
             if (seen.add(v)) todo.add(v);
         } else if (v instanceof Collection<?> c && !v.getClass().getName().startsWith("it.unimi.dsi.fastutil.longs.")) {
-            if (seen.add(v)) list(owner, f, c);
+            if (seen.add(v)) list(put, c);
         }
     }
 
+    @Keep private static Field LEVEL = Raw.typed(Entity.class, net.minecraft.world.level.Level.class);
+
     private boolean hit(Object v) {
-        if (v instanceof Entity e) return which.test(e);
+        if (v instanceof Entity e) return !(strange && LEVEL != null && Raw.get(e, LEVEL) != home) && which.test(e);
         if (v instanceof UUID u) return ids.contains(u);
         if (v == null || !v.getClass().getName().startsWith("net.minecraft.server.level.ChunkMap$")) return false;
         for (Field f : Raw.fields(v.getClass())) {
@@ -98,8 +117,9 @@ public final class Excise {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private void map(Object owner, Field f, Map m) {
+    private void map(Put put, Map m) {
         List<Object> gone = new ArrayList<>();
+        boolean bare = false;
         Map rest = m instanceof Int2ObjectMap ? new Int2ObjectLinkedOpenHashMap()
                 : m instanceof Long2ObjectMap ? new Long2ObjectOpenHashMap() : new LinkedHashMap();
         try {
@@ -107,23 +127,32 @@ public final class Excise {
                 Map.Entry<?, ?> e = (Map.Entry<?, ?>) x;
                 Object k = e.getKey(), v = e.getValue();
                 if (hit(v) || hit(k)) {
-                    gone.add(k);
+                    if (k == null) bare = true;
+                    else gone.add(k);
                     continue;
                 }
+                if (k == null) continue;
                 rest.put(k, v);
-                look(null, null, v);
+                look(n -> {
+                    rest.put(k, n);
+                    try {
+                        m.put(k, n);
+                    } catch (Throwable ignored) {
+                    }
+                    return m.get(k) == n || put != null && put.put(rest);
+                }, v);
             }
         } catch (Throwable t) {
             return;
         }
-        if (gone.isEmpty()) return;
+        if (gone.isEmpty() && !bare) return;
         cut += gone.size();
-        boolean left = false;
+        boolean left = bare;
         for (Object k : gone) left |= !Raw.drop(m, k);
-        if ((left || Origin.foreign(m.getClass())) && owner != null) Raw.put(owner, f, rest);
+        if ((left || Origin.foreign(m.getClass())) && put != null) put.put(rest);
     }
 
-    private void list(Object owner, Field f, Collection<?> c) {
+    private void list(Put put, Collection<?> c) {
         List<Object> rest = new ArrayList<>();
         int n = 0;
         for (Object o : Raw.inside(c)) {
@@ -132,7 +161,7 @@ public final class Excise {
         }
         if (n == 0) return;
         cut += n;
-        if (Raw.drop(c, this::hit) && !Origin.foreign(c.getClass()) || owner == null) return;
-        if (!Raw.put(owner, f, rest)) Raw.put(owner, f, new LinkedHashSet<>(rest));
+        if (Raw.drop(c, this::hit) && !Origin.foreign(c.getClass()) || put == null) return;
+        if (!put.put(rest)) put.put(new LinkedHashSet<>(rest));
     }
 }

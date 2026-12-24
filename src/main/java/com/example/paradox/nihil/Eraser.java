@@ -62,7 +62,13 @@ public final class Eraser {
         for (Entity e : exact) {
             boolean vanilla = Nonbeing.vanilla(e.getClass());
             if (vanilla) farewell(level, e);
-            else if (!(e instanceof PartEntity)) noted(e);
+            else if (!(e instanceof PartEntity)) {
+                try {
+                    noted(e);
+                } catch (Throwable t) {
+                    com.example.paradox.core.Threshold.report(t);
+                }
+            }
             Vec3 at = Nonbeing.place(e);
             float w = 0.6F, h = 1.0F;
             net[n] = Nonbeing.net(e);
@@ -76,7 +82,10 @@ public final class Eraser {
             for (ServerPlayer p : players) {
                 person |= p.getUUID().equals(id);
                 if (Raw.get(p, VEHICLE) == e) {
-                    p.stopRiding();
+                    try {
+                        p.stopRiding();
+                    } catch (Throwable ignored) {
+                    }
                     if (Raw.get(p, VEHICLE) == e) Raw.put(p, VEHICLE, null);
                 }
             }
@@ -137,7 +146,10 @@ public final class Eraser {
 
     public static boolean boss(Entity e) {
         for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
-            for (Field f : Raw.fields(c)) if (!Raw.isStatic(f) && ServerBossEvent.class.isAssignableFrom(f.getType())) return true;
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                if (ServerBossEvent.class.isAssignableFrom(f.getType()) || Raw.get(e, f) instanceof ServerBossEvent) return true;
+            }
         }
         return false;
     }
@@ -286,6 +298,7 @@ public final class Eraser {
     }
 
     public static void clear() {
+        if (!Origin.calledBy(com.example.paradox.being.Presence.class)) return;
         LATELY.clear();
         RETURNS.clear();
         SPARED.clear();

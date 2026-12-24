@@ -158,6 +158,7 @@ public final class Nonbeing {
     }
 
     public static void clear() {
+        if (!Origin.calledByUs()) return;
         OBJECTS.clear();
         OLD.clear();
         IDS.clear();

@@ -337,7 +337,9 @@ public final class Presence {
         List<Entity> seen = new ArrayList<>();
         for (Entity e : Excise.everyone(level)) {
             if (Nonbeing.exempt(e) || !Origin.foreign(e.getClass())) continue;
-            if (Nonbeing.test(e) || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || Eraser.boss(e)) seen.add(e);
+            boolean again = Nonbeing.test(e);
+            if (again) Eraser.back(e);
+            if (again || distance(Nonbeing.place(e), at) < (double) Settings.sight * Settings.sight || Eraser.boss(e)) seen.add(e);
         }
         if (!seen.isEmpty()) Eraser.erase(level, seen);
     }
