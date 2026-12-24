@@ -223,6 +223,11 @@ final class Ark {
         Path links = root.resolve("links").resolve(name), copies = root.resolve("copies").resolve(name);
         if (Files.isDirectory(from)) {
             Files.walkFileTree(from, new SimpleFileVisitor<>() {
+                @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
+                    if (ROOMS.size() < 512) ROOMS.put(d, turned(d));
+                    return FileVisitResult.CONTINUE;
+                }
+
                 @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                     if (a.isRegularFile()) note(from, from.relativize(f), links, copies, mods);
                     return FileVisitResult.CONTINUE;
@@ -261,7 +266,8 @@ final class Ark {
 
     private static void pass(Keeper k) throws IOException {
         long now = System.nanoTime();
-        if (k.found == 0 || now - k.found > FIND) {
+        if (k.found == 0 || now - k.found > FIND || now - k.found > SOON && moved()) {
+            ROOMS.clear();
             find(world, "world", false);
             find(home.resolve("mods"), "mods", true);
             k.found = now;
@@ -276,6 +282,19 @@ final class Ark {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private static final long SOON = 200_000_000L;
+    @Keep private static Map<Path, Long> ROOMS = new ConcurrentHashMap<>();
+
+    private static long turned(Path d) {
+        BasicFileAttributes a = at(d);
+        return a == null ? 0 : a.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS);
+    }
+
+    private static boolean moved() {
+        for (Map.Entry<Path, Long> e : ROOMS.entrySet()) if (turned(e.getKey()) != e.getValue()) return true;
+        return false;
     }
 
     private static BasicFileAttributes at(Path p) {

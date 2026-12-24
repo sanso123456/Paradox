@@ -9,20 +9,23 @@ public final class Origin {
             "org.objectweb.", "org.apache.", "org.slf4j.", "org.lwjgl.", "org.joml.", "org.spongepowered.", "org.openjdk.", "org.jline.",
             "org.antlr.", "org.codehaus.", "it.unimi.", "io.netty.", "com.google.", "kotlin.", "kotlinx.", "oshi.", "software.", "com.ibm.",
             "com.electronwill.", "joptsimple.", "com.example.paradox."};
-    @Keep private static Map<Class<?>, Integer> KNOWN = new ConcurrentHashMap<>();
+    private static final ClassValue<Boolean> PLANTED = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> c) {
+            if (c.isHidden() || !net.minecraft.world.entity.Entity.class.isAssignableFrom(c)) return false;
+            Class<?> top = net.minecraft.world.entity.Entity.class;
+            if (c.getModule() != top.getModule() || c.getClassLoader() != top.getClassLoader()) return c.getName().startsWith("net.minecraft.") || c.getName().startsWith("net.minecraftforge.") && c.getClassLoader() != net.minecraftforge.common.MinecraftForge.class.getClassLoader();
+            return c.getClassLoader().getResource(c.getName().replace('.', '/') + ".class") == null
+                    && c.getResource("/" + c.getName().replace('.', '/') + ".class") == null;
+        }
+    };
     private static final int OURS = 0, VANILLA = 1, BELOW = 2, OTHER = 3;
 
     private Origin() {}
 
     private static int of(Class<?> c) {
-        Integer k = KNOWN.get(c);
-        if (k == null) KNOWN.put(c, k = judge(c));
-        return k;
-    }
-
-    private static int judge(Class<?> c) {
         while (c.isArray()) c = c.getComponentType();
         if (c.isPrimitive()) return BELOW;
+        if (PLANTED.get(c)) return OTHER;
         Module m = c.getModule();
         if (m == Origin.class.getModule() && m.isNamed()) return OURS;
         if (m.isNamed()) {
@@ -42,7 +45,9 @@ public final class Origin {
 
     public static String family(Class<?> c) {
         Module m = c.getModule();
-        if (m.isNamed()) return m.getName();
+        if (m.isNamed()) return PLANTED.get(c) ? m.getName() + "/" + c.getName() : m.getName();
+        ClassLoader by = c.getClassLoader();
+        if (by != null && by != Origin.class.getClassLoader() && by.getClass() != c && foreign(by.getClass())) return family(by.getClass());
         String n = c.getName();
         int at = 0, parts = 0;
         for (int i = n.indexOf('.'); i >= 0 && parts < 3; i = n.indexOf('.', i + 1), parts++) at = i;

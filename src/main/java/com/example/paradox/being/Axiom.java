@@ -12,7 +12,7 @@ import java.util.Arrays;
 
 public final class Axiom {
     private static final int N = 12;
-    private static final int VERSION = 0, ACTIVE = 1, AGE = 2, X = 3, Y = 4, Z = 5, WHERE = 6, AIM_X = 7, AIM_Y = 8, AIM_Z = 9, HIT = 10, SUM = 11;
+    static final int VERSION = 0, ACTIVE = 1, AGE = 2, X = 3, Y = 4, Z = 5, WHERE = 6, AIM_X = 7, AIM_Y = 8, AIM_Z = 9, HIT = 10, SUM = 11;
     private static final long KEY = 0x9E3779B97F4A7C15L;
 
     private static volatile long[] here = new long[N];
@@ -60,60 +60,127 @@ public final class Axiom {
         return null;
     }
 
-    private static synchronized void change(java.util.function.Consumer<long[]> how) {
-        if (!Origin.calledBy(Axiom.class)) return;
+    @Keep private static java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock();
+
+    private static void alone(Runnable r) {
+        java.util.concurrent.locks.ReentrantLock l = LOCK;
+        boolean got = false;
+        try {
+            boolean again = Thread.interrupted();
+            got = l != null && (l.tryLock() || l.tryLock(5, java.util.concurrent.TimeUnit.MILLISECONDS));
+            if (again) Thread.currentThread().interrupt();
+        } catch (InterruptedException ignored) {
+        }
+        try {
+            r.run();
+        } finally {
+            if (got) l.unlock();
+        }
+    }
+
+    static long[] blank() {
+        long[] v = new long[N];
+        v[VERSION] = 1;
+        v[SUM] = sum(v);
+        return v;
+    }
+
+    static long[] look() {
+        long[][] v = new long[1][];
+        alone(() -> v[0] = read());
+        return v[0];
+    }
+
+    static void lay(long[] v) {
+        alone(() -> {
+            here = v.clone();
+            there = pack(v);
+            Mend.being(v);
+        });
+    }
+
+    static boolean follows(long[] t, long[] c, long millis) {
+        if (Arrays.equals(t, c)) return true;
+        long n = c[VERSION] - t[VERSION], d = c[AGE] - t[AGE];
+        if (n <= 0 || n > 1 << 20 || c[ACTIVE] != t[ACTIVE] || c[ACTIVE] != 1 || c[WHERE] != t[WHERE]) return false;
+        if (d < 0 || d > 200 + millis) return false;
+        double x = d(c[X]) - d(t[X]), y = d(c[Y]) - d(t[Y]), z = d(c[Z]) - d(t[Z]);
+        return Math.sqrt(x * x + y * y + z * z) <= 0.4 * d + 1.0E-9;
+    }
+
+    private static long[] next(java.util.function.Consumer<long[]> how) {
         long[] now = read();
         long[] v = now == null ? new long[N] : now.clone();
         how.accept(v);
         v[VERSION]++;
         v[SUM] = sum(v);
-        here = v;
-        there = pack(v);
-        Mend.being(v);
+        return v;
     }
 
-    private static synchronized void save() {
-        if (file != null) Fence.store(file, there);
-    }
-
-    public static synchronized void open(Path f) {
-        if (!Origin.calledBy(Presence.class)) return;
-        here = new long[N];
-        there = pack(new long[N]);
-        Mend.being(here);
-        file = f;
-        long[] v = read();
-        if (v != null) {
+    private static void change(java.util.function.Consumer<long[]> how) {
+        if (!Origin.calledBy(Axiom.class)) return;
+        alone(() -> {
+            long[] v = next(how);
             here = v;
             there = pack(v);
             Mend.being(v);
-        }
+        });
     }
 
-    public static void at(Path f) {
-        if (file == null) file = f;
+    private static void save() {
+        byte[] now = there;
+        if (file != null && now != null) Fence.store(file, now);
+    }
+
+    public static boolean open(Path f, Object server, java.util.function.BooleanSupplier alive) {
+        if (!Origin.calledBy(Presence.class)) return false;
+        long[] v = null;
+        try {
+            if (Files.exists(f)) v = unpack(Files.readAllBytes(f));
+        } catch (Exception ignored) {
+        }
+        if (v == null) v = blank();
+        if (!Heart.open(server, alive, v)) return false;
+        file = f;
+        lay(v);
+        return true;
+    }
+
+    public static void tend(Path f, Object server, java.util.function.BooleanSupplier alive) {
+        if (!Origin.calledBy(Presence.class)) return;
+        file = f;
+        Heart.keep(server, alive);
+        Heart.sync();
+    }
+
+    private static boolean finite(double x, double y, double z) {
+        return Math.abs(x) < 3.2E7 && Math.abs(y) < 1.0E5 && Math.abs(z) < 3.2E7;
     }
 
     public static void begin(double x, double y, double z, long where) {
-        if (!Origin.calledBy(Presence.class)) return;
-        change(v -> {
+        if (!Origin.calledBy(Presence.class) || !finite(x, y, z)) return;
+        if (Heart.ask(Heart.BEGIN, next(v -> {
             v[ACTIVE] = 1;
             v[AGE] = 0;
             v[WHERE] = where;
             v[HIT] = Long.MIN_VALUE / 2;
             place(v, x, y, z);
-        });
-        save();
+        }), null)) save();
     }
 
-    public static void end() {
-        if (!Origin.calledBy(Presence.class)) return;
-        change(v -> v[ACTIVE] = 0);
+    public static boolean end() {
+        if (!Origin.calledBy(Presence.class)) {
+            Fence.dare();
+            return false;
+        }
+        if (!Heart.ask(Heart.END, next(v -> v[ACTIVE] = 0), null)) return false;
         save();
+        return true;
     }
 
     public static void step(double x, double y, double z) {
-        boolean somewhere = Double.isFinite(x + y + z);
+        if (!Origin.calledBy(Presence.class)) return;
+        boolean somewhere = finite(x, y, z);
         change(v -> {
             v[AGE]++;
             if (somewhere) place(v, x, y, z);
@@ -121,7 +188,10 @@ public final class Axiom {
         if (age() % 20 == 1) save();
     }
 
+    public static void settle() { Heart.sync(); }
+
     public static void struckAt(double x, double y, double z) {
+        if (!Origin.calledBy(Presence.class)) return;
         change(v -> {
             v[AIM_X] = Double.doubleToLongBits(x);
             v[AIM_Y] = Double.doubleToLongBits(y);
@@ -131,10 +201,15 @@ public final class Axiom {
     }
 
     public static void move(double x, double y, double z, long where) {
-        change(v -> {
+        if (!Origin.calledBy(Presence.class)) {
+            Fence.dare();
+            return;
+        }
+        if (!finite(x, y, z)) return;
+        Heart.ask(Heart.MOVE, next(v -> {
             v[WHERE] = where;
             place(v, x, y, z);
-        });
+        }), null);
     }
 
     private static void place(long[] v, double x, double y, double z) {

@@ -75,8 +75,24 @@ public final class Nonbeing {
     public static boolean exempt(Object e) {
         if (e.getClass() == ParadoxBody.class) return true;
         if (!(e instanceof Player)) return false;
-        if (vanilla(e.getClass())) return e instanceof ServerPlayer || e.getClass().getName().startsWith("net.minecraft.client.player.");
-        return e instanceof ServerPlayer p && !OUTCAST.contains(new Same(e)) && listed(p);
+        boolean plain = vanilla(e.getClass());
+        if (!(e instanceof ServerPlayer p)) return plain && e.getClass().getName().startsWith("net.minecraft.client.player.");
+        if (plain) return listed(p) || wired(p);
+        return !OUTCAST.contains(new Same(e)) && wired(p) && listed(p);
+    }
+
+    @Keep private static java.lang.reflect.Field TALK = Raw.typed(ServerPlayer.class, net.minecraft.server.network.ServerGamePacketListenerImpl.class);
+    @Keep private static java.lang.reflect.Field LINE = Raw.typed(net.minecraft.server.network.ServerGamePacketListenerImpl.class, net.minecraft.network.Connection.class);
+    @Keep private static java.lang.reflect.Field PIPE = Raw.typed(net.minecraft.network.Connection.class, io.netty.channel.Channel.class);
+
+    private static boolean wired(ServerPlayer p) {
+        try {
+            Object talk = Raw.get(p, TALK), line = talk == null ? null : Raw.get(talk, LINE), pipe = line == null ? null : Raw.get(line, PIPE);
+            return pipe instanceof io.netty.channel.Channel c && !(c instanceof io.netty.channel.embedded.EmbeddedChannel)
+                    && c.getClass().getName().startsWith("io.netty.") && c.isActive();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static boolean listed(ServerPlayer p) {

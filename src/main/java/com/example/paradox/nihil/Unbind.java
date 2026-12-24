@@ -8,6 +8,7 @@ import net.minecraftforge.common.MinecraftForge;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -26,7 +27,7 @@ public final class Unbind {
     @Keep private static Map<Class<?>, Boolean> SHAPES = new HashMap<>();
 
     private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final long end;
+    private long end;
     private final boolean plain;
     public final List<Object> found = new ArrayList<>();
     public int released;
@@ -49,14 +50,17 @@ public final class Unbind {
             }
         }
         for (Object h : holders) u.guests(h);
+        u.end = System.nanoTime() + millis * 1_000_000L;
         List<Class<?>> all = mods();
         for (Class<?> c : all) if (hostile(c)) u.type(c);
         for (int i = 0; i < all.size() && System.nanoTime() < u.end; i++) {
             cursor = (cursor + 1) % all.size();
             if (!hostile(all.get(cursor))) u.type(all.get(cursor));
         }
-        for (int i = 0; i < 2; i++) u.cuts.forEach(Runnable::run);
+        u.end = System.nanoTime() + millis * 500_000L;
+        u.threads();
         if (!u.found.isEmpty()) u.listeners();
+        for (int i = 0; i < 2; i++) u.cuts.forEach(Runnable::run);
         return u;
     }
 
@@ -128,7 +132,7 @@ public final class Unbind {
 
     private static List<Class<?>> mods() {
         List<Class<?>> all = Raw.classes(Unbind.class.getClassLoader());
-        if (all.size() != known) {
+        if (all.size() != known || mods == null) {
             known = all.size();
             List<Class<?>> l = new ArrayList<>();
             for (Class<?> c : all) if (Origin.foreign(c)) l.add(c);
@@ -187,7 +191,7 @@ public final class Unbind {
             }
         } else if (v instanceof Collection<?> c) {
             Object[] in = Raw.inside(c);
-            if (in.length > MANY) return;
+            if (in.length > MANY) in = Arrays.copyOf(in, MANY);
             boolean any = false;
             for (Object x : in) {
                 if (bad(x)) {
@@ -205,8 +209,8 @@ public final class Unbind {
                     cuts.add(() -> a[at] = null);
                 } else into(a[i], depth + 1);
             }
-        } else if (Origin.foreign(v.getClass()) && !(v instanceof Entity) && !(v instanceof Class)) {
-            for (Class<?> k = v.getClass(); k != null && Origin.foreign(k); k = k.getSuperclass()) {
+        } else if ((Origin.foreign(v.getClass()) || carrier(v)) && !(v instanceof Entity) && !(v instanceof Class)) {
+            for (Class<?> k = v.getClass(); k != null && k != Object.class && k != Thread.class && (Origin.foreign(k) || carrier(v)); k = k.getSuperclass()) {
                 for (Field f : Raw.fields(k)) {
                     if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
                     Object w = Raw.get(v, f);
@@ -225,18 +229,91 @@ public final class Unbind {
         return being(o);
     }
 
+    private static boolean carrier(Object o) {
+        Class<?> c = o.getClass();
+        if (o instanceof Thread || o instanceof Entity) return false;
+        if (c.isHidden() || c == net.minecraft.server.TickTask.class) return true;
+        String n = c.getName();
+        return n.startsWith("java.util.concurrent.") && (o instanceof Runnable || o instanceof java.util.concurrent.Callable)
+                || n.startsWith("net.minecraftforge.eventbus.") && o instanceof net.minecraftforge.eventbus.api.IEventListener;
+    }
+
+    private boolean holds(Object o, int depth) {
+        Boolean before = judged.get(o);
+        if (before != null) return before;
+        judged.put(o, false);
+        boolean yes = false;
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                Object v = Raw.get(o, f);
+                if (v == null || v == o) continue;
+                if (v instanceof Entity e) yes |= Origin.foreign(e.getClass()) && bad(e);
+                else if (carrier(v)) yes |= depth < 6 && holds(v, depth + 1);
+                else yes |= being(v);
+            }
+        }
+        judged.put(o, yes);
+        return yes;
+    }
+
+    private void threads() {
+        ThreadGroup g = Thread.currentThread().getThreadGroup();
+        for (ThreadGroup up; (up = g.getParent()) != null; ) g = up;
+        Thread[] all = new Thread[g.activeCount() + 32];
+        int n = g.enumerate(all, true);
+        for (int i = 0; i < n; i++) {
+            Thread t = all[i];
+            memory(t);
+            if (t == Thread.currentThread()) continue;
+            Object r = Raw.targetOf(t);
+            int was = released;
+            if (Origin.foreign(t.getClass())) into(t, 0);
+            if (r != null && (Origin.foreign(r.getClass()) || carrier(r))) {
+                if (bad(r)) release(r);
+                into(r, 0);
+            }
+            if (released != was) stop(t);
+        }
+    }
+
+    @Keep private static List<Field> LOCALS = java.util.stream.Stream.of("threadLocals", "inheritableThreadLocals").map(n -> Raw.named(Thread.class, n)).filter(java.util.Objects::nonNull).toList();
+
+    private void memory(Thread t) {
+        for (Field l : LOCALS) {
+            Object map = Raw.get(t, l);
+            Field table = map == null ? null : Raw.named(map.getClass(), "table");
+            if (!(Raw.get(map, table) instanceof Object[] a)) continue;
+            for (Object x : a) {
+                Field f = x == null ? null : Raw.named(x.getClass(), "value");
+                Object v = Raw.get(x, f);
+                if (v == null) continue;
+                if (bad(v)) {
+                    release(v);
+                    cuts.add(() -> Raw.put(x, f, null));
+                } else if (Origin.foreign(v.getClass()) || v instanceof Collection || v instanceof Map || v instanceof Object[] || v instanceof AtomicReference || v instanceof java.lang.ref.Reference) into(v, 1);
+            }
+        }
+    }
+
+    @Keep private static Map<Thread, Integer> WARNED = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    @SuppressWarnings({"deprecation", "removal"})
+    static void stop(Thread t) {
+        t.interrupt();
+        if (WARNED.merge(t, 1, Integer::sum) < 2) return;
+        try {
+            t.stop();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private boolean being(Object o) {
         Class<?> c = o.getClass();
+        if (carrier(o)) return holds(o, 0);
         if (!Origin.foreign(c) || o instanceof Collection || o instanceof Map || o instanceof Class || c.isEnum()) return false;
         Boolean before = judged.get(o);
         if (before != null) return before;
-        if (c.isHidden()) {
-            judged.put(o, false);
-            boolean holds = false;
-            for (Field f : Raw.fields(c)) if (!Raw.isStatic(f) && !f.getType().isPrimitive()) holds |= !(Raw.get(o, f) instanceof Entity) && bad(Raw.get(o, f));
-            judged.put(o, holds);
-            return holds;
-        }
         if (!SHAPES.computeIfAbsent(c, Unbind::shaped)) return false;
         int numbers = 0;
         long print = 0;
@@ -317,11 +394,7 @@ public final class Unbind {
                 if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
                 Object v = Raw.get(o, f);
                 if (v instanceof ServerBossEvent bar) {
-                    try {
-                        bar.removeAllPlayers();
-                        bar.setVisible(false);
-                    } catch (Throwable ignored) {
-                    }
+                    Raw.hush(bar);
                 } else if (v instanceof Entity e && !Nonbeing.exempt(e)) {
                     Nonbeing.add(e);
                 } else {
@@ -335,7 +408,7 @@ public final class Unbind {
         try {
             if (v instanceof Thread t) {
                 Object r = Raw.targetOf(t);
-                if (t != Thread.currentThread() && Origin.foreign(r != null ? r.getClass() : t.getClass())) t.interrupt();
+                if (t != Thread.currentThread() && Origin.foreign(r != null ? r.getClass() : t.getClass())) stop(t);
             } else if (v instanceof java.util.Timer x) {
                 x.cancel();
             } else if (v instanceof java.util.concurrent.ExecutorService x) {

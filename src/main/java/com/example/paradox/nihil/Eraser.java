@@ -37,6 +37,9 @@ public final class Eraser {
     @Keep private static Field REMOVED = Raw.typed(Entity.class, Entity.RemovalReason.class);
     @Keep private static Field CALLBACK = Raw.typed(Entity.class, EntityInLevelCallback.class);
     @Keep private static Field VEHICLE = Raw.named(Entity.class, "vehicle", "f_19824_");
+    @Keep public static Field HOME = Raw.typed(Entity.class, net.minecraft.world.level.Level.class);
+    @Keep private static Field SIZE = Raw.typed(Entity.class, net.minecraft.world.entity.EntityDimensions.class);
+    @Keep private static Field PARENT = Raw.typed(PartEntity.class, Entity.class);
     @Keep private static Field FIGHT = Raw.typed(ServerLevel.class, EndDragonFight.class);
 
     @Keep private static Map<Class<?>, int[]> LATELY = Collections.synchronizedMap(new HashMap<>());
@@ -45,6 +48,7 @@ public final class Eraser {
     @Keep private static Set<Integer> INVITED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     public static volatile Set<UUID> living = Set.of();
     private static volatile int clock;
+    @Keep private static java.util.Queue<Entity> FRESH = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static volatile boolean unbind;
 
     private Eraser() {}
@@ -54,7 +58,9 @@ public final class Eraser {
         for (Entity e : who) if (!Nonbeing.exempt(e)) exact.add(e);
         if (exact.isEmpty()) return;
         kin(exact);
-        List<ServerPlayer> players = level.getServer().getPlayerList().getPlayers();
+        List<ServerPlayer> players = com.example.paradox.being.Presence.players(level.getServer());
+        for (Entity e : exact) if (e instanceof ServerPlayer) unlist(level, e);
+        players.removeIf(exact::contains);
         Set<UUID> ids = new HashSet<>();
         int[] net = new int[exact.size()];
         List<ErasePacket.Trace> traces = new ArrayList<>();
@@ -73,8 +79,10 @@ public final class Eraser {
             float w = 0.6F, h = 1.0F;
             net[n] = Nonbeing.net(e);
             try {
-                w = e.getBbWidth();
-                h = e.getBbHeight();
+                if (Raw.get(e, SIZE) instanceof net.minecraft.world.entity.EntityDimensions d) {
+                    w = d.width;
+                    h = d.height;
+                }
             } catch (Throwable ignored) {
             }
             UUID id = Nonbeing.id(e);
@@ -110,16 +118,37 @@ public final class Eraser {
         }
     }
 
+    private static void unlist(ServerLevel level, Entity e) {
+        Object list = level.getServer().getPlayerList();
+        for (Class<?> c = list.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                Object v = Raw.get(list, f);
+                if (v instanceof Collection<?> k) Raw.drop(k, o -> o == e);
+                else if (v instanceof Map<?, ?> m) for (Object x : Raw.entries(m)) if (x instanceof Map.Entry<?, ?> y && y.getValue() == e) Raw.drop(m, y.getKey());
+            }
+        }
+    }
+
     private static void kin(Set<Entity> all) {
         Deque<Entity> todo = new ArrayDeque<>(all);
         int more = 0;
         for (Entity e; (e = todo.poll()) != null && more < KIN; ) {
             List<Entity> tied = new ArrayList<>();
             try {
-                if (e.getParts() != null) tied.addAll(Arrays.asList(e.getParts()));
+                if (!Origin.foreign(e.getClass())) {
+                    if (e.getParts() != null) tied.addAll(Arrays.asList(e.getParts()));
+                } else for (Class<?> c = e.getClass(); c != null && c != Entity.class; c = c.getSuperclass()) {
+                    for (Field f : Raw.fields(c)) {
+                        if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
+                        Object v = Raw.get(e, f);
+                        if (v instanceof PartEntity<?> x) tied.add(x);
+                        else if (v instanceof Object[] a && a.length < KIN) for (Object o : a) if (o instanceof PartEntity<?> x) tied.add(x);
+                    }
+                }
             } catch (Throwable ignored) {
             }
-            if (e instanceof PartEntity<?> part) tied.add(part.getParent());
+            if (e instanceof PartEntity<?> part && Raw.get(part, PARENT) instanceof Entity owner) tied.add(owner);
             if (Origin.foreign(e.getClass()) && boss(e)) {
                 String family = Origin.family(e.getClass());
                 for (Class<?> c = e.getClass(); Origin.foreign(c); c = c.getSuperclass()) {
@@ -157,7 +186,7 @@ public final class Eraser {
     private static void noted(Entity e) {
         if (Nonbeing.test(e) || INVITED.remove(System.identityHashCode(e))) return;
         int[] l = LATELY.get(e.getClass()), f = RETURNS.get(Origin.family(e.getClass()));
-        boolean kin = l == null && e.getClass().isHidden();
+        boolean kin = l == null && (e.getClass().isHidden() || e.getClass().getClassLoader() != null && Origin.foreign(e.getClass().getClassLoader().getClass()));
         if ((l != null && clock - l[0] <= RECENT || kin || f != null && clock - f[0] <= RECENT) && e.tickCount < 10) back(e);
         LATELY.computeIfAbsent(e.getClass(), k -> new int[2])[0] = clock;
     }
@@ -171,7 +200,28 @@ public final class Eraser {
         }
     }
 
+    @Keep private static Field RIDERS = Raw.typed(Entity.class, com.google.common.collect.ImmutableList.class);
+
+    public static List<Entity> riders(Entity e) {
+        List<Entity> l = new ArrayList<>();
+        if (Raw.get(e, RIDERS) instanceof com.google.common.collect.ImmutableList<?> k) for (Object o : k) if (o instanceof Entity x) l.add(x);
+        return l;
+    }
+
+    private static void unmount(Entity e) {
+        for (Entity r : riders(e)) if (Raw.get(r, VEHICLE) == e) Raw.put(r, VEHICLE, null);
+        Raw.put(e, RIDERS, com.google.common.collect.ImmutableList.of());
+        if (Raw.get(e, VEHICLE) instanceof Entity v) dismount(v, e);
+        Raw.put(e, VEHICLE, null);
+    }
+
+    public static void dismount(Entity from, Entity e) {
+        List<Entity> rest = riders(from);
+        if (rest.removeIf(x -> x == e)) Raw.put(from, RIDERS, com.google.common.collect.ImmutableList.copyOf(rest));
+    }
+
     private static void untie(Entity e) {
+        unmount(e);
         Raw.put(e, CALLBACK, EntityInLevelCallback.NULL);
         Raw.put(e, REMOVED, Entity.RemovalReason.DISCARDED);
         for (Class<?> c = e.getClass(); c != null && c != Entity.class; c = c.getSuperclass()) {
@@ -179,11 +229,7 @@ public final class Eraser {
                 if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
                 Object v = Raw.get(e, f);
                 if (v instanceof ServerBossEvent bar) {
-                    try {
-                        bar.removeAllPlayers();
-                        bar.setVisible(false);
-                    } catch (Throwable ignored) {
-                    }
+                    Raw.hush(bar);
                 } else if (Origin.foreign(c)) {
                     Unbind.still(v);
                 }
@@ -203,6 +249,7 @@ public final class Eraser {
             if (!kept) back(e);
             return true;
         }
+        if (watching && FRESH.size() < 4096) FRESH.add(e);
         if (!Origin.foreign(e.getClass()) || !(e instanceof LivingEntity)) return false;
         int[] l = LATELY.get(e.getClass());
         if (l == null || clock - l[0] > (boss(e) && Origin.foreignCall() ? GRUDGE : RECENT)) return false;
@@ -212,6 +259,18 @@ public final class Eraser {
         }
         back(e);
         return true;
+    }
+
+    private static volatile boolean watching;
+
+    public static List<Entity> fresh(ServerLevel level) {
+        List<Entity> out = new ArrayList<>(), rest = new ArrayList<>();
+        for (Entity e; (e = FRESH.poll()) != null; ) {
+            if (Raw.get(e, HOME) == level) out.add(e);
+            else rest.add(e);
+        }
+        FRESH.addAll(rest);
+        return out;
     }
 
     public static void back(Entity e) {
@@ -244,9 +303,15 @@ public final class Eraser {
 
     public static void tick(MinecraftServer server, boolean active, boolean plain) {
         clock++;
-        if (!active) return;
-        if (clock % 5 != 0) return;
-        boolean now = unbind, full = clock % 20 == 0;
+        watching = active;
+        if (!active) {
+            FRESH.clear();
+            return;
+        }
+        long age = com.example.paradox.being.Axiom.age();
+        clock = Math.max(clock, (int) age);
+        if (age % 5 != 0) return;
+        boolean now = unbind, full = age % 10 == 0;
         if (!now && !full && !Nonbeing.active()) return;
         if (now) unbind = false;
         Set<UUID> known = new HashSet<>();
@@ -263,7 +328,7 @@ public final class Eraser {
             saved.add(l.getDataStorage());
             holders.add(l);
         }
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer p : com.example.paradox.being.Presence.players(server)) {
             known.add(p.getUUID());
             holders.add(p);
         }
@@ -274,7 +339,7 @@ public final class Eraser {
     }
 
     public static boolean spared(Entity e) {
-        return !SPARED.isEmpty() && SPARED.contains(System.identityHashCode(e));
+        return e instanceof ItemEntity && Origin.vanilla(e.getClass()) && SPARED.contains(System.identityHashCode(e));
     }
 
     public static boolean kill(ServerPlayer p) {

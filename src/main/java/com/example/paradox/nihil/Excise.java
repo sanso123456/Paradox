@@ -44,6 +44,27 @@ public final class Excise {
         this.ids = ids;
     }
 
+    @Keep private static java.lang.reflect.Field MANAGER = Raw.typed(net.minecraft.server.level.ServerLevel.class, net.minecraft.world.level.entity.PersistentEntitySectionManager.class);
+    @Keep private static java.lang.reflect.Field STORE = Raw.typed(net.minecraft.world.level.entity.PersistentEntitySectionManager.class, net.minecraft.world.level.entity.EntitySectionStorage.class);
+    @Keep private static java.lang.reflect.Field SECTIONS = Raw.typed(net.minecraft.world.level.entity.EntitySectionStorage.class, it.unimi.dsi.fastutil.longs.Long2ObjectMap.class);
+    @Keep private static java.lang.reflect.Field CONTENT = Raw.typed(net.minecraft.world.level.entity.EntitySection.class, net.minecraft.util.ClassInstanceMultiMap.class);
+
+    public static boolean lies(Object level, Entity e, net.minecraft.world.phys.Vec3 at) {
+        try {
+            if (Raw.get(Raw.get(Raw.get(level, MANAGER), STORE), SECTIONS) instanceof it.unimi.dsi.fastutil.longs.Long2ObjectMap<?> all) {
+                Object s = all.get(net.minecraft.core.SectionPos.asLong(net.minecraft.core.BlockPos.containing(at)));
+                if (s == null) return true;
+                if (Raw.get(s, CONTENT) instanceof java.util.Collection<?> in) {
+                    for (Object o : Raw.inside(in)) if (o == e) return false;
+                    for (Object o : in) if (o == e) return false;
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     public static Set<Entity> everyone(Object level) {
         Set<Entity> all = Collections.newSetFromMap(new IdentityHashMap<>());
         new Excise(e -> {

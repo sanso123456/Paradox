@@ -64,8 +64,8 @@ public final class Threshold {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static Consumer each(Consumer to) {
-        return to == null || !Nonbeing.active() ? to : o -> {
-            if (!gone(o)) to.accept(o);
+        return to == null || !Nonbeing.active() && !Presence.watches() ? to : o -> {
+            if (!gone(o) && !Presence.meets(o)) to.accept(o);
         };
     }
 

@@ -14,16 +14,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 public final class Raw {
-    @Keep private static sun.misc.Unsafe U;
-    @Keep private static MethodHandles.Lookup ALL;
-    @Keep private static MethodHandle OPEN;
-    @Keep private static MethodHandle OFFSET;
+    private static final sun.misc.Unsafe U;
+    private static final MethodHandles.Lookup ALL;
+    private static final MethodHandle OPEN;
+    private static final MethodHandle OFFSET;
     @Keep private static Field[] NONE = new Field[0];
-    @Keep private static Map<Class<?>, Field[]> FIELDS = new ConcurrentHashMap<>();
-    @Keep private static Map<Field, Slot> SLOTS = new ConcurrentHashMap<>();
+    @Keep private static Map<Class<?>, Object> FIELDS = new ConcurrentHashMap<>();
+    @Keep private static Map<Field, Object> SLOTS = new ConcurrentHashMap<>();
     @Keep private static Map<String, MethodHandle> BASE = new ConcurrentHashMap<>();
 
-    private record Slot(Object base, long offset, VarHandle handle) {}
+    private record Slot(Object base, long offset, VarHandle handle, long mark) {}
 
     static {
         sun.misc.Unsafe u = null;
@@ -57,17 +57,30 @@ public final class Raw {
     private Raw() {}
 
     public static Field[] fields(Class<?> c) {
-        return FIELDS.computeIfAbsent(c, k -> {
+        Map<Class<?>, Object> known = FIELDS;
+        if (known != null && known.get(c) instanceof Shape s && s.mark == mark(c, s.fields)) return s.fields;
+        Field[] f = NONE;
+        try {
+            f = OPEN != null ? (Field[]) OPEN.invoke(c, false) : c.getDeclaredFields();
+        } catch (Throwable t) {
             try {
-                if (OPEN != null) return (Field[]) OPEN.invoke(k, false);
+                f = c.getDeclaredFields();
             } catch (Throwable ignored) {
             }
-            try {
-                return k.getDeclaredFields();
-            } catch (Throwable t) {
-                return NONE;
-            }
-        });
+        }
+        if (f == null) f = new Field[0];
+        if (known != null) known.put(c, new Shape(f, mark(c, f)));
+        return f;
+    }
+
+    private record Shape(Field[] fields, long mark) {}
+
+    private static final long SALT = System.nanoTime() | 1;
+
+    private static long mark(Class<?> c, Field[] f) {
+        long h = SALT ^ System.identityHashCode(c);
+        for (Field x : f) h = h * 31 + System.identityHashCode(x);
+        return h * 31 + f.length;
     }
 
     public static boolean isStatic(Field f) {
@@ -75,26 +88,37 @@ public final class Raw {
     }
 
     private static Slot slot(Field f) {
-        return SLOTS.computeIfAbsent(f, k -> {
-            boolean st = isStatic(k);
+        Map<Field, Object> known = SLOTS;
+        if (known != null && known.get(f) instanceof Slot s && s.mark == mark(f, s)) return s;
+        Slot s = measure(f);
+        s = new Slot(s.base, s.offset, s.handle, mark(f, s));
+        if (known != null) known.put(f, s);
+        return s;
+    }
+
+    private static long mark(Field f, Slot s) {
+        return ((SALT ^ f.hashCode()) * 31 + s.offset) * 31 + System.identityHashCode(s.base) * 31L + System.identityHashCode(s.handle);
+    }
+
+    private static Slot measure(Field k) {
+        boolean st = isStatic(k);
+        try {
+            return new Slot(st ? U.staticFieldBase(k) : null, st ? U.staticFieldOffset(k) : U.objectFieldOffset(k), null, 0);
+        } catch (Throwable t) {
             try {
-                return new Slot(st ? U.staticFieldBase(k) : null, st ? U.staticFieldOffset(k) : U.objectFieldOffset(k), null);
-            } catch (Throwable t) {
-                try {
-                    if (!st && OFFSET != null) return new Slot(null, (long) OFFSET.invoke(k), null);
-                } catch (Throwable ignored) {
-                }
-                try {
-                    return new Slot(null, -1, ALL.unreflectVarHandle(k));
-                } catch (Throwable x) {
-                    return new Slot(null, -1, null);
-                }
+                if (!st && OFFSET != null) return new Slot(null, (long) OFFSET.invoke(k), null, 0);
+            } catch (Throwable ignored) {
             }
-        });
+            try {
+                return new Slot(null, -1, ALL.unreflectVarHandle(k), 0);
+            } catch (Throwable x) {
+                return new Slot(null, -1, null, 0);
+            }
+        }
     }
 
     public static Object get(Object o, Field f) {
-        if (f == null || f.getType().isPrimitive()) return null;
+        if (f == null || f.getType().isPrimitive() || !fits(o, f)) return null;
         Slot s = slot(f);
         try {
             if (s.offset >= 0) return U.getObjectVolatile(isStatic(f) ? s.base : o, s.offset);
@@ -104,8 +128,10 @@ public final class Raw {
         return null;
     }
 
+    private static boolean fits(Object o, Field f) { return isStatic(f) || f.getDeclaringClass().isInstance(o); }
+
     public static long number(Object o, Field f) {
-        if (f.getType() == boolean.class || f.getType() == char.class) return 0;
+        if (!fits(o, f) || f.getType() == boolean.class || f.getType() == char.class) return 0;
         Object v;
         if (f.getType().isPrimitive()) {
             Slot s = slot(f);
@@ -123,7 +149,7 @@ public final class Raw {
     }
 
     public static boolean put(Object o, Field f, Object v) {
-        if (f == null || f.getType().isPrimitive() || v != null && !f.getType().isInstance(v)) return false;
+        if (f == null || f.getType().isPrimitive() || !fits(o, f) || v != null && !f.getType().isInstance(v)) return false;
         Slot s = slot(f);
         if (s.offset < 0) return false;
         try {
@@ -366,6 +392,26 @@ public final class Raw {
 
     static void unregister(Object bus, Object o) throws Throwable {
         ALL.findVirtual(bus.getClass(), "unregister", MethodType.methodType(void.class, Object.class)).invoke(bus, o);
+    }
+
+    @Keep private static Field WATCHERS = typed(net.minecraft.server.level.ServerBossEvent.class, java.util.Set.class);
+    @Keep private static Field MARK = typed(net.minecraft.world.BossEvent.class, java.util.UUID.class);
+    @Keep private static Field SHOWN = named(net.minecraft.server.level.ServerBossEvent.class, "visible", "f_8298_");
+
+    static void hush(net.minecraft.server.level.ServerBossEvent bar) {
+        try {
+            if (!Origin.foreign(bar.getClass())) {
+                bar.removeAllPlayers();
+                bar.setVisible(false);
+                return;
+            }
+            Object[] who = get(bar, WATCHERS) instanceof Collection<?> c ? inside(c) : new Object[0];
+            java.util.UUID id = (java.util.UUID) get(bar, MARK);
+            put(bar, WATCHERS, new java.util.HashSet<>());
+            if (SHOWN != null) U.putBoolean(bar, slot(SHOWN).offset(), false);
+            for (Object o : who) if (o instanceof net.minecraft.server.level.ServerPlayer p) p.connection.send(net.minecraft.network.protocol.game.ClientboundBossEventPacket.createRemovePacket(id));
+        } catch (Throwable ignored) {
+        }
     }
 
     public static boolean started(Class<?> c) {

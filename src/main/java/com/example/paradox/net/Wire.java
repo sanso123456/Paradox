@@ -36,7 +36,7 @@ public final class Wire {
         if (server == null) return;
         Axiom.View v = Axiom.view();
         int[] veiled = Veil.all().stream().mapToInt(Item::getId).toArray();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer p : Presence.players(server)) {
             boolean here = v.active() && Axiom.where(p.serverLevel().dimension().location().toString()) == v.where();
             to(p, new ScenePacket(here, Presence.holds(p), (int) v.age(), v.x(), v.y(), v.z(),
                     v.aimX(), v.aimY(), v.aimZ(), (int) Math.min(100000, v.age() - v.hit()), veiled));
@@ -54,7 +54,7 @@ public final class Wire {
 
     public static void denied(MinecraftServer server, Axiom.View v) {
         if (server == null) return;
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer p : Presence.players(server)) {
             if (Axiom.where(p.serverLevel().dimension().location().toString()) == v.where()) to(p, new ErasePacket(true, List.of()));
         }
     }

@@ -28,7 +28,25 @@ import java.util.function.BooleanSupplier;
 public final class Fence {
     private static final int COPIES = 3, STRIKES = 3, BEAT = 50, DEEP = 20;
 
-    @Keep private static Object LOCK = new Object();
+    @Keep private static java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock();
+
+    private static boolean enter() {
+        java.util.concurrent.locks.ReentrantLock l = LOCK;
+        if (l == null) return false;
+        if (l.tryLock()) return true;
+        boolean again = Thread.interrupted();
+        try {
+            return l.tryLock(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            return false;
+        } finally {
+            if (again) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void leave(boolean in) {
+        if (in && LOCK != null && LOCK.isHeldByCurrentThread()) LOCK.unlock();
+    }
     @Keep private static Map<Path, Vault> KEPT = new ConcurrentHashMap<>();
     @Keep private static Map<Path, Vault> SPARE = new ConcurrentHashMap<>();
     @Keep private static Set<String> SEALED = ConcurrentHashMap.newKeySet();
@@ -147,8 +165,11 @@ public final class Fence {
 
     private static void take(Path p) {
         try {
-            synchronized (LOCK) {
+            boolean in = enter();
+            try {
                 if (Files.isRegularFile(p)) keep(p.toAbsolutePath().normalize(), Files.readAllBytes(p));
+            } finally {
+                leave(in);
             }
         } catch (Throwable ignored) {
         }
@@ -172,13 +193,16 @@ public final class Fence {
     private static void put(Path p, byte[] b) {
         Path at = p.toAbsolutePath().normalize();
         byte[] mine = b.clone();
-        synchronized (LOCK) {
+        boolean in = enter();
+        try {
             keep(at, mine);
             try {
                 lay(at, mine);
             } catch (Throwable t) {
                 say("could not write " + at.getFileName() + ", trying again: " + t);
             }
+        } finally {
+            leave(in);
         }
     }
 
@@ -227,7 +251,8 @@ public final class Fence {
 
     private static void files(boolean deep, BooleanSupplier alive) {
         if (!Settings.guardOutside) return;
-        synchronized (LOCK) {
+        boolean in = enter();
+        try {
             for (Map.Entry<Path, Vault> e : SPARE.entrySet()) KEPT.putIfAbsent(e.getKey(), e.getValue());
             for (Map.Entry<Path, Vault> e : KEPT.entrySet()) SPARE.putIfAbsent(e.getKey(), e.getValue());
             for (Map.Entry<Path, Vault> e : KEPT.entrySet()) {
@@ -260,7 +285,17 @@ public final class Fence {
                 } catch (Throwable ignored) {
                 }
             }
+        } finally {
+            leave(in);
         }
+    }
+
+    @Keep private static Map<String, Integer> DARED = new ConcurrentHashMap<>();
+
+    public static void dare() {
+        Class<?> who = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(s -> s.<Class<?>>map(StackWalker.StackFrame::getDeclaringClass).filter(Origin::foreign).findFirst().orElse(null));
+        if (who != null && active && DARED.merge(Origin.family(who), 1, Integer::sum) >= STRIKES) seal(who);
     }
 
     static void suspect() {
@@ -328,7 +363,7 @@ public final class Fence {
                 Class<?> who = r != null ? r.getClass() : t.getClass();
                 if (!Origin.foreign(who) || !out.contains(Origin.family(who))) continue;
                 t.setPriority(Thread.MIN_PRIORITY);
-                t.interrupt();
+                Unbind.stop(t);
                 cut.add(who);
             }
         } catch (Throwable ignored) {
@@ -384,7 +419,8 @@ public final class Fence {
     }
 
     private static void begin(Path data, BooleanSupplier alive) {
-        synchronized (LOCK) {
+        boolean in = enter();
+        try {
             ward = null;
             KEPT.clear();
             SPARE.clear();
@@ -395,6 +431,8 @@ public final class Fence {
             active = false;
             open = alive;
             if (book != null) take(book);
+        } finally {
+            leave(in);
         }
         if (data != null) Ark.begin(data.toAbsolutePath().normalize().getParent().getParent(), alive);
         remember();
@@ -408,8 +446,11 @@ public final class Fence {
         Vault v = book == null ? null : KEPT.get(book);
         if (v == null) return;
         byte[] b;
-        synchronized (LOCK) {
+        boolean in = enter();
+        try {
             b = v.read();
+        } finally {
+            leave(in);
         }
         if (b == null) return;
         for (String l : new String(b, StandardCharsets.UTF_8).split("\\R")) if (!l.isBlank()) SEALED.add(l.trim());
@@ -424,15 +465,19 @@ public final class Fence {
     }
 
     private static void pardon() {
-        synchronized (LOCK) {
+        boolean in = enter();
+        try {
             SEALED.clear();
             SUSPECTS.clear();
+            DARED.clear();
             if (book == null) return;
             drop(book);
             try {
                 Files.deleteIfExists(book);
             } catch (Throwable ignored) {
             }
+        } finally {
+            leave(in);
         }
     }
 

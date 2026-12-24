@@ -31,9 +31,52 @@ public final class Mend {
         }
     }
 
+    private static Field spot() {
+        try {
+            return MinecraftServer.class.getDeclaredField(PLACE);
+        } catch (ReflectiveOperationException e) {
+            return Raw.named(MinecraftServer.class, PLACE);
+        }
+    }
+
+    public static Object[] tend(Object[] mine) {
+        try {
+            sun.misc.Unsafe u = mine == null ? unsafe() : (sun.misc.Unsafe) mine[0];
+            if (mine == null) {
+                Kept k = kept(u, true);
+                if (k == null) return null;
+                Field f = spot();
+                mine = new Object[]{u, k, u.staticFieldBase(f), u.staticFieldOffset(f), k.base, k.value, k.offset, null, null, 0};
+            }
+            Kept k = (Kept) mine[1];
+            u.putObjectVolatile(mine[2], (Long) mine[3], k);
+            Object[] base = (Object[]) mine[4], value = (Object[]) mine[5];
+            long[] offset = (long[]) mine[6];
+            for (int i = 0; i < offset.length; i++) if (u.getObjectVolatile(base[i], offset[i]) != value[i]) u.putObjectVolatile(base[i], offset[i], value[i]);
+            k.base = base.clone();
+            k.value = value.clone();
+            k.offset = offset.clone();
+            if (mine[7] == null && k.server != null) mine[7] = k.server;
+            k.server = mine[7];
+            if (mine[8] == null && k.settings != null) mine[8] = k.settings.clone();
+            if (mine[8] != null) k.settings = ((int[]) mine[8]).clone();
+            int n = (Integer) mine[9];
+            if (n % 50 == 0) {
+                learn(u, k);
+                mine[4] = k.base.clone();
+                mine[5] = k.value.clone();
+                mine[6] = k.offset.clone();
+            }
+            mine[9] = n + 1;
+            return mine;
+        } catch (Throwable t) {
+            return mine;
+        }
+    }
+
     private static Kept kept(sun.misc.Unsafe u, boolean make) {
         try {
-            Field f = Raw.named(MinecraftServer.class, PLACE);
+            Field f = spot();
             Object b = u.staticFieldBase(f);
             long o = u.staticFieldOffset(f);
             Object v = u.getObjectVolatile(b, o);
@@ -52,7 +95,7 @@ public final class Mend {
             for (int i = 0; i < k.value.length; i++) {
                 if (u.getObjectVolatile(k.base[i], k.offset[i]) != k.value[i]) u.putObjectVolatile(k.base[i], k.offset[i], k.value[i]);
             }
-            learn(u, k);
+            if (k.classes == 0) learn(u, k);
         } catch (Throwable t) {
             System.err.println("[Paradox] could not mend: " + t);
         }
