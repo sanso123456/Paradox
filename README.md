@@ -27,7 +27,7 @@ Edit `config/paradox.properties`.
 | `erasePlayers` | `true` | Also kill survival players |
 | `erasePlain` | `true` | Also erase bosses from other mods that are not entities |
 | `softFlash` | `false` | Reduce flashing |
-| `guardOutside` | `true` | Restore this mod's files if they are changed or deleted while a world is open |
+| `guardOutside` | `true` | Restore mod jars and world data if they are deleted or damaged while a world is open |
 
 ## Warnings
 

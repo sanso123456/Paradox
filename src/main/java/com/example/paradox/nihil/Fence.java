@@ -263,7 +263,7 @@ public final class Fence {
         }
     }
 
-    private static void suspect() {
+    static void suspect() {
         if (!active) return;
         Set<String> once = new HashSet<>();
         try {
@@ -271,7 +271,7 @@ public final class Fence {
                 boolean writing = false;
                 for (StackTraceElement f : e.getValue()) {
                     String n = f.getClassName();
-                    if (n.startsWith("java.nio.file.") || n.startsWith("sun.nio.fs.") || n.startsWith("java.io.File")) {
+                    if (n.startsWith("java.nio.file.") || n.startsWith("sun.nio.fs.") || n.startsWith("java.io.File") || n.startsWith("java.io.UnixFileSystem") || n.startsWith("java.io.WinNTFileSystem")) {
                         writing = true;
                         continue;
                     }
@@ -396,6 +396,7 @@ public final class Fence {
             open = alive;
             if (book != null) take(book);
         }
+        if (data != null) Ark.begin(data.toAbsolutePath().normalize().getParent().getParent(), alive);
         remember();
         if (!SEALED.isEmpty()) {
             Unbind.seal(SEALED);
@@ -438,6 +439,7 @@ public final class Fence {
     private static void guard() {
         BooleanSupplier alive = open;
         if (alive == null || !alive.getAsBoolean()) return;
+        Ark.guard(alive);
         Ward w = ward;
         if (w != null && w.well()) return;
         ward = w = new Ward(alive);
@@ -456,7 +458,9 @@ public final class Fence {
         arms();
     }
 
-    private static void say(String what) {
+    static boolean here() { return active; }
+
+    static void say(String what) {
         synchronized (TOLD) {
             if (TOLD.contains(what)) return;
             TOLD.add(what);
@@ -469,7 +473,7 @@ public final class Fence {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("sealed", new ArrayList<>(SEALED));
         m.put("guarded", KEPT.size());
-        m.put("restored", restored);
+        m.put("restored", restored + Ark.restored);
         m.put("healed", healed);
         return m;
     }

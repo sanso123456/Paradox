@@ -150,7 +150,7 @@ public final class Presence {
         TRIES.clear();
         Eraser.clear();
         Axiom.open(file);
-        Fence.open(file, server::isRunning);
+        Fence.open(file, () -> server.getRunningThread().isAlive());
         Fence.protect(file);
         return true;
     }
