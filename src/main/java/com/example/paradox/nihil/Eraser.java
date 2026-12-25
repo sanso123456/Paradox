@@ -342,8 +342,8 @@ public final class Eraser {
         Unbind.tasks(server);
         if (age % 3 == 0 || Root.roused()) Root.dig(server, Worlds.of(server));
         clock = Math.max(clock, (int) age);
-        if (age % 5 != 0) return;
-        boolean now = unbind, full = age % 10 == 0;
+        if (age % 5 != 0 && !unbind && !(plain && Unbind.hunting())) return;
+        boolean now = unbind || (plain && Unbind.hunting()), full = age % 10 == 0;
         if (!now && !full && !Nonbeing.active()) return;
         if (now) unbind = false;
         Set<UUID> known = new HashSet<>();

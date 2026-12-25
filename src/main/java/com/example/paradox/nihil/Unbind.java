@@ -63,6 +63,8 @@ public final class Unbind {
         u.roam();
         if (plain) for (Object h : holders) if (h instanceof net.minecraft.server.level.ServerLevel l) u.blocks(l);
         if (!u.found.isEmpty()) u.listeners();
+        u.confirm();
+        u.escalate();
         for (int i = 0; i < 2; i++) u.cuts.forEach(Runnable::run);
         return u;
     }
@@ -410,6 +412,86 @@ public final class Unbind {
     @Keep private static Map<UUID, long[]> PULSE = new HashMap<>();
     private static int look;
 
+    @Keep private static Map<String, int[]> REGEN = new HashMap<>();
+    @Keep private static Set<String> ESCALATE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static boolean hunting() { return !ESCALATE.isEmpty(); }
+
+    private void confirm() {
+        if (!plain) return;
+        java.util.Set<String> now = new java.util.HashSet<>();
+        for (Object o : found) {
+            if (o instanceof Entity) continue;
+            Class<?> c = o.getClass();
+            if (Origin.foreign(c)) now.add(Origin.family(c));
+        }
+        for (String fam : now) {
+            int[] r = REGEN.computeIfAbsent(fam, k -> new int[]{0, look});
+            if (r[1] != look) {
+                r[0]++;
+                r[1] = look;
+            }
+            if (r[0] >= 2 && ESCALATE.add(fam)) {
+                HOSTILE.add(fam);
+                Voice.say("[Paradox] a being keeps rebuilding itself; its whole kind is torn out at the root: " + fam);
+            }
+        }
+        REGEN.entrySet().removeIf(e -> !now.contains(e.getKey()) && !ESCALATE.contains(e.getKey()) && look - e.getValue()[1] > 40);
+    }
+
+    private void escalate() {
+        if (ESCALATE.isEmpty()) return;
+        long stop = System.nanoTime() + 20_000_000L;
+        for (Class<?> c : mods()) {
+            if (System.nanoTime() > stop) break;
+            if (Origin.foreign(c) && ESCALATE.contains(Origin.family(c))) type(c);
+        }
+        reap();
+    }
+
+    private void reap() {
+        try {
+            ThreadGroup g = Thread.currentThread().getThreadGroup();
+            for (ThreadGroup up; (up = g.getParent()) != null; ) g = up;
+            Thread[] all = new Thread[g.activeCount() + 32];
+            int n = g.enumerate(all, true);
+            for (int i = 0; i < n; i++) {
+                Thread t = all[i];
+                if (t == null || t == Thread.currentThread()) continue;
+                Object r = Raw.targetOf(t);
+                Class<?> tc = r != null ? r.getClass() : t.getClass();
+                if (Origin.foreign(tc) && ESCALATE.contains(Origin.family(tc))) {
+                    stop(t);
+                } else if (ghost(r) || ghost(t)) {
+                    t.interrupt();
+                    freeze(t);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean ghost(Object o) {
+        if (o == null) return false;
+        Class<?> c = o.getClass();
+        try {
+            if (c.isHidden()) {
+                Class<?> host = c.getNestHost();
+                if (host != null) c = host;
+            }
+            if (c == Thread.class || c.getClassLoader() == Unbind.class.getClassLoader()) return false;
+            Module m = c.getModule();
+            if (m != null && ModuleLayer.boot().modules().contains(m)) return false;
+            ClassLoader cl = c.getClassLoader();
+            if (cl == null || cl == ClassLoader.getSystemClassLoader() || cl == ClassLoader.getPlatformClassLoader()) return false;
+            java.security.ProtectionDomain pd = c.getProtectionDomain();
+            java.security.CodeSource cs = pd == null ? null : pd.getCodeSource();
+            return cs == null || cs.getLocation() == null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static boolean restless(UUID id, long print) { return restless(id, print, RESTLESS); }
 
     private static boolean restless(UUID id, long print, int limit) {
@@ -667,5 +749,7 @@ public final class Unbind {
         SHAPES.clear();
         PULSE.clear();
         HOSTILE.clear();
+        REGEN.clear();
+        ESCALATE.clear();
     }
 }
