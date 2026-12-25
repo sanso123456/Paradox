@@ -120,6 +120,7 @@ final class Ark {
     }
 
     static void begin(Path save, BooleanSupplier alive) {
+        if (!Origin.calledByUs()) return;
         if (save == null || alive == null) return;
         world = save;
         home = Path.of(".").toAbsolutePath().normalize();
@@ -129,6 +130,7 @@ final class Ark {
     }
 
     static void guard(BooleanSupplier alive) {
+        if (!Origin.calledByUs()) return;
         Keeper k = keeper;
         if (k == null || k.isAlive() && Math.abs(System.nanoTime() - k.beat) < STUCK || !alive.getAsBoolean()) return;
         k = new Keeper(alive, false);
@@ -160,6 +162,7 @@ final class Ark {
     }
 
     private static void clear(Path p) throws IOException {
+        if (!Origin.calledByUs()) return;
         Path links = p.resolve("links");
         if (Files.exists(p.resolve(MARK), LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(links, LinkOption.NOFOLLOW_LINKS)) {
             Path to = p.resolveSibling("paradox-rescue-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
@@ -172,6 +175,7 @@ final class Ark {
     }
 
     private static void wipe(Path p) throws IOException {
+        if (!Origin.calledByUs()) return;
         if (!Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
             Files.deleteIfExists(p);
             return;
@@ -403,6 +407,7 @@ final class Ark {
     }
 
     private static void pour(Path from, Path to) throws IOException {
+        if (!Origin.calledByUs()) return;
         try (FileChannel in = FileChannel.open(from, StandardOpenOption.READ); FileChannel out = FileChannel.open(to, StandardOpenOption.WRITE)) {
             long size = in.size();
             for (long n = 0; n < size; ) n += in.transferTo(n, size - n, out.position(n));
@@ -468,6 +473,7 @@ final class Ark {
     }
 
     private static void link(Mark m) {
+        if (!Origin.calledByUs()) return;
         try {
             Files.createDirectories(m.link.getParent());
             Path tmp = m.link.resolveSibling(m.link.getFileName() + ".new");
@@ -482,6 +488,7 @@ final class Ark {
     }
 
     private static void copy(Mark m, BasicFileAttributes a, long now, long[] used) throws IOException {
+        if (!Origin.calledByUs()) return;
         if (m.kind == SPILL || m.whole && m.last == m.time) return;
         boolean small = m.kind == SMALL && a.size() <= TINY;
         if (!small && (!Fence.here() || m.whole && now - m.copied < AGAIN)) return;

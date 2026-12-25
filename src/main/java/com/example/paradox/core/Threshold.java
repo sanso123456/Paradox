@@ -28,8 +28,7 @@ public final class Threshold {
         long now = System.currentTimeMillis();
         if (Math.abs(now - told) < 5000) return;
         told = now;
-        System.err.println("[Paradox] a step failed");
-        t.printStackTrace();
+        com.example.paradox.nihil.Voice.say("[Paradox] a step failed", t);
     }
 
     public static void born(Object e) {
@@ -72,7 +71,7 @@ public final class Threshold {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static Consumer each(Consumer to) {
-        return to == null || !Nonbeing.active() && !Presence.watches() ? to : o -> {
+        return to == null || !Nonbeing.active() && !Presence.watches() && !com.example.paradox.nihil.Unbind.met() ? to : o -> {
             if (o instanceof com.example.paradox.ParadoxBody || gone(o) || Presence.meets(o)) return;
             try {
                 to.accept(o);
@@ -140,7 +139,7 @@ public final class Threshold {
     public static boolean spare(Throwable t) {
         try {
             if (!com.example.paradox.nihil.Root.theirs(t)) return false;
-            if (spared++ % 200 == 0) System.err.println("[Paradox] a mod that was cut off tried to take the game down with it: " + t);
+            if (spared++ % 200 == 0) com.example.paradox.nihil.Voice.say("[Paradox] a mod that was cut off tried to take the game down with it: " + t);
             return true;
         } catch (Throwable e) {
             return false;
@@ -159,8 +158,10 @@ public final class Threshold {
     public static void tick(Object server) {
         try {
             last = System.nanoTime();
+            com.example.paradox.nihil.Raw.free();
             com.example.paradox.nihil.Form.fill();
             Presence.tick((MinecraftServer) server);
+            beat = ((MinecraftServer) server).getTickCount();
         } catch (Throwable t) {
             report(t);
         }
@@ -168,14 +169,23 @@ public final class Threshold {
 
     private static volatile long last;
     private static ServerLevel first;
+    private static int beat;
 
     private static boolean orphaned() { return Math.abs(System.nanoTime() - last) > 1_000_000_000L; }
 
     public static void level(Object level) {
         try {
             if (last == 0) last = System.nanoTime();
-            if (!orphaned() || !(level instanceof ServerLevel l)) return;
+            if (!(level instanceof ServerLevel l)) return;
             if (first == null || first.getServer() != l.getServer()) first = l;
+            int now = l.getServer().getTickCount();
+            if (first == l && now != beat && now != beat + 1) {
+                beat = now - 1;
+                lone = System.nanoTime();
+                Presence.tick(l.getServer());
+                return;
+            }
+            if (!orphaned()) return;
             if (first == l) alone(l.getServer());
         } catch (Throwable t) {
             report(t);
@@ -184,6 +194,7 @@ public final class Threshold {
 
     public static void before(Object level) {
         try {
+            com.example.paradox.nihil.Raw.free();
             com.example.paradox.nihil.Form.fill();
             Presence.glimpse((ServerLevel) level);
         } catch (Throwable t) {

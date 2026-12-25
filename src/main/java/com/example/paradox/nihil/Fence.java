@@ -176,6 +176,7 @@ public final class Fence {
     }
 
     private static void keep(Path p, byte[] b) {
+        if (!Origin.calledByUs()) return;
         Vault v = new Vault(b);
         KEPT.put(p, v);
         SPARE.put(p, v);
@@ -207,6 +208,7 @@ public final class Fence {
     }
 
     private static void lay(Path p, byte[] b) throws IOException {
+        if (!Origin.calledByUs()) return;
         Files.createDirectories(p.getParent());
         if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) Files.move(p, p.resolveSibling(p.getFileName() + ".moved-" + System.nanoTime()));
         Path tmp = p.resolveSibling(p.getFileName() + ".new");
@@ -293,6 +295,7 @@ public final class Fence {
     @Keep private static Map<String, Integer> DARED = new ConcurrentHashMap<>();
 
     public static void dare() {
+        if (!Origin.calledByUs()) return;
         Class<?> who = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
                 .walk(s -> s.<Class<?>>map(StackWalker.StackFrame::getDeclaringClass).filter(Origin::foreign).findFirst().orElse(null));
         if (who != null && active && DARED.merge(Origin.family(who), 1, Integer::sum) >= STRIKES) seal(who);
@@ -478,6 +481,7 @@ public final class Fence {
     }
 
     private static void remember() {
+        if (!Origin.calledByUs()) return;
         Vault v = book == null ? null : KEPT.get(book);
         if (v == null) return;
         byte[] b;
@@ -492,6 +496,7 @@ public final class Fence {
     }
 
     private static void write() {
+        if (!Origin.calledByUs()) return;
         if (book != null) put(book, String.join("\n", SEALED).getBytes(StandardCharsets.UTF_8));
     }
 
@@ -500,6 +505,7 @@ public final class Fence {
     }
 
     private static void pardon() {
+        if (!Origin.calledByUs()) return;
         boolean in = enter();
         try {
             SEALED.clear();
@@ -527,6 +533,7 @@ public final class Fence {
     }
 
     public static void watch(boolean here) {
+        if (!Origin.calledByUs()) return;
         clock++;
         active = here;
         ourselves();
@@ -546,7 +553,7 @@ public final class Fence {
             TOLD.add(what);
             if (TOLD.size() > 64) TOLD.remove(0);
         }
-        System.out.println("[Paradox] " + what);
+        Voice.say("[Paradox] " + what);
     }
 
     public static Map<String, Object> state() {

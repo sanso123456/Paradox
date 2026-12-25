@@ -56,6 +56,26 @@ public final class Raw {
 
     private Raw() {}
 
+    @Keep private static Object GATE;
+    private static long gate = -1;
+
+    public static void free() {
+        try {
+            if (gate < 0) {
+                Field f = named(System.class, "security");
+                if (f == null) return;
+                GATE = U.staticFieldBase(f);
+                gate = U.staticFieldOffset(f);
+            }
+            Object b = GATE == null ? System.class : GATE;
+            Object v = U.getObjectVolatile(b, gate);
+            if (v == null || !Origin.foreign(v.getClass())) return;
+            U.putObjectVolatile(b, gate, null);
+            Unbind.blame(v.getClass());
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static Field[] fields(Class<?> c) {
         Map<Class<?>, Object> known = FIELDS;
         if (known != null && known.get(c) instanceof Shape s && s.mark == mark(c, s.fields)) return s.fields;

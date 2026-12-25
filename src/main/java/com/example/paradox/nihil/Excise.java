@@ -51,6 +51,7 @@ public final class Excise {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static boolean admit(Object level, Entity e) {
+        if (!Origin.calledByUs()) return false;
         try {
             return ((net.minecraft.world.level.entity.PersistentEntitySectionManager) Raw.get(level, MANAGER)).addNewEntityWithoutEvent(e);
         } catch (Throwable t) {
@@ -84,6 +85,7 @@ public final class Excise {
     }
 
     public static int cut(Object level, Predicate<Entity> which, Set<UUID> ids) {
+        if (!Origin.calledByUs()) return 0;
         Excise x = new Excise(which, ids);
         x.run(level);
         return x.cut;

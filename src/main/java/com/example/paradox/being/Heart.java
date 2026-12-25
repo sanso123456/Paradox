@@ -71,6 +71,7 @@ final class Heart extends Thread {
                 while (true) {
                     try {
                         while (on.getAsBoolean()) {
+                            com.example.paradox.nihil.Raw.free();
                             Wish w = wish;
                             if (w != null && w.answer == WAITING) {
                                 boolean yes = w.kind == READ || (w.kind == OPEN ? w.server != home : allowed(w) && !(w.kind == BEGIN && truth[Axiom.ACTIVE] == 1)

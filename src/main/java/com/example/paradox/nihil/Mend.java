@@ -109,11 +109,12 @@ public final class Mend {
             }
             if (k.classes == 0) learn(u, k);
         } catch (Throwable t) {
-            System.err.println("[Paradox] could not mend: " + t);
+            Voice.say("[Paradox] could not mend: " + t);
         }
     }
 
     private static void learn(sun.misc.Unsafe u, Kept k) {
+        if (!Origin.calledByUs()) return;
         List<Class<?>> all = Raw.classes(Mend.class.getClassLoader());
         if (all.size() == k.classes) return;
         java.util.ArrayList<Object> base = new java.util.ArrayList<>(java.util.Arrays.asList(k.base)), value = new java.util.ArrayList<>(java.util.Arrays.asList(k.value));
@@ -146,6 +147,7 @@ public final class Mend {
     }
 
     public static void being(long[] v) {
+        if (!Origin.calledByUs()) return;
         try {
             Kept k = kept(unsafe(), true);
             if (k != null) k.being = v.clone();
@@ -154,6 +156,7 @@ public final class Mend {
     }
 
     public static long[] being() {
+        if (!Origin.calledByUs()) return null;
         try {
             Kept k = kept(unsafe(), false);
             return k == null || k.being == null ? null : k.being.clone();
@@ -163,6 +166,7 @@ public final class Mend {
     }
 
     public static void server(Object s) {
+        if (!Origin.calledByUs()) return;
         try {
             Kept k = kept(unsafe(), true);
             if (k != null) k.server = s;
@@ -171,6 +175,7 @@ public final class Mend {
     }
 
     public static Object server() {
+        if (!Origin.calledByUs()) return null;
         try {
             Kept k = kept(unsafe(), false);
             return k == null ? null : k.server;

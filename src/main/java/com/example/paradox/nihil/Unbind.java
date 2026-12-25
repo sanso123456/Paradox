@@ -42,6 +42,7 @@ public final class Unbind {
     }
 
     public static Unbind run(long millis, boolean plain, Set<UUID> living, List<?> saved, List<?> holders) {
+        if (!Origin.calledByUs()) return null;
         look++;
         Unbind u = new Unbind(millis, plain, living);
         for (Object s : saved) {
@@ -86,6 +87,7 @@ public final class Unbind {
     }
 
     static int silence() {
+        if (!Origin.calledByUs()) return 0;
         int n = 0;
         for (Class<?> c = MinecraftForge.EVENT_BUS.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : Raw.fields(c)) {
@@ -275,7 +277,7 @@ public final class Unbind {
                 if (bad(r)) release(r);
                 into(r, 0);
             }
-            if (released != was) stop(t);
+            if (released != was || WARNED.containsKey(t)) stop(t);
         }
     }
 
@@ -302,6 +304,7 @@ public final class Unbind {
 
     @SuppressWarnings({"deprecation", "removal"})
     static void stop(Thread t) {
+        if (!Origin.calledByUs()) return;
         Object r = Raw.targetOf(t);
         if (t == Thread.currentThread() || !Origin.foreign(r != null ? r.getClass() : t.getClass())) return;
         t.interrupt();
@@ -318,7 +321,11 @@ public final class Unbind {
 
     @SuppressWarnings({"deprecation", "removal"})
     private static boolean freeze(Thread t) {
-        if (ICE.contains(t)) return true;
+        if (!Origin.calledByUs()) return false;
+        if (ICE.contains(t)) {
+            t.suspend();
+            return true;
+        }
         java.lang.management.ThreadMXBean eye = java.lang.management.ManagementFactory.getThreadMXBean();
         for (int i = 0; i < 20; i++) {
             t.suspend();
@@ -338,6 +345,8 @@ public final class Unbind {
         return false;
     }
 
+    static boolean iced(Thread t) { return ICE.contains(t); }
+
     private static boolean loading(StackTraceElement[] st) {
         for (StackTraceElement f : st) {
             String n = f.getClassName();
@@ -348,6 +357,7 @@ public final class Unbind {
 
     @SuppressWarnings({"deprecation", "removal"})
     private static void thaw() {
+        if (!Origin.calledByUs()) return;
         for (Thread t : ICE) {
             try {
                 t.resume();
@@ -441,6 +451,7 @@ public final class Unbind {
     }
 
     private static void hollow(Object o) {
+        if (!Origin.calledByUs()) return;
         for (Class<?> c = o.getClass(); c != null && Origin.foreign(c); c = c.getSuperclass()) {
             for (Field f : Raw.fields(c)) {
                 if (Raw.isStatic(f) || f.getType().isPrimitive()) continue;
@@ -457,6 +468,7 @@ public final class Unbind {
     }
 
     static void still(Object v) {
+        if (!Origin.calledByUs()) return;
         try {
             if (v instanceof Thread t) {
                 Object r = Raw.targetOf(t);
@@ -501,12 +513,12 @@ public final class Unbind {
             if (id == null || living.contains(id)) continue;
             if (!Nonbeing.test(e)) {
                 if (hidden(e)) {
-                    Root.rouse();
+                    Root.rouse(e);
                     released++;
                     PULSE.remove(id);
                 }
             } else if (restless(id, print(e), 2)) {
-                Root.rouse();
+                Root.rouse(e);
                 PULSE.remove(id);
                 if (hostile(e.getClass())) Fence.seal(e.getClass());
                 blame(e.getClass());
@@ -528,15 +540,38 @@ public final class Unbind {
         }
     }
 
+    @Keep private static Set<String> MET = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static void met(Class<?> c) {
+        if (!Origin.calledByUs()) return;
+        if (Origin.foreign(c)) MET.add(Origin.family(c));
+    }
+
+    public static boolean met() {
+        if (!Origin.calledByUs()) return false;
+        Set<String> s = MET;
+        return s == null || !s.isEmpty();
+    }
+
+    static Class<?> known(String name) {
+        Class<?> c = found(name);
+        return c != null && Origin.foreign(c) && (MET.contains(Origin.family(c)) || HOSTILE.contains(Origin.family(c))) ? c : null;
+    }
+
     static boolean enemy(String name) {
         if (HOSTILE.isEmpty()) return false;
+        Class<?> c = found(name);
+        return c != null && hostile(c);
+    }
+
+    private static Class<?> found(String name) {
         try {
             int cut = name.indexOf("$$Lambda");
             if (cut < 0) cut = name.indexOf('/');
             Class<?> c = Class.forName(cut > 0 ? name.substring(0, cut) : name, false, Unbind.class.getClassLoader());
-            return hostile(c);
+            return c;
         } catch (Throwable t) {
-            return false;
+            return null;
         }
     }
 
@@ -604,7 +639,7 @@ public final class Unbind {
         Nonbeing.add(e);
         blame(e.getClass());
         hollow(e);
-        System.out.println("[Paradox] a being that hid outside the world is gone: " + e.getClass().getName());
+        Voice.say("[Paradox] a being that hid outside the world is gone: " + e.getClass().getName());
         return true;
     }
 
@@ -618,6 +653,8 @@ public final class Unbind {
     }
 
     static void forget() {
+        if (!Origin.calledByUs()) return;
+        Root.forget();
         thaw();
         for (Object k : SILENCED) {
             try {

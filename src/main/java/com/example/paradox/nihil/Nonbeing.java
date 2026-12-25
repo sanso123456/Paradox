@@ -108,6 +108,7 @@ public final class Nonbeing {
     @Keep private static Set<Same> OUTCAST = ConcurrentHashMap.newKeySet();
 
     public static void outcast(ServerPlayer p) {
+        if (!Origin.calledByUs()) return;
         OUTCAST.add(new Same(p));
     }
 
@@ -131,6 +132,7 @@ public final class Nonbeing {
     public static boolean banned(Class<?> kind) { return KINDS.contains(kind); }
 
     public static void add(Entity e) {
+        if (!Origin.calledByUs()) return;
         if (exempt(e)) return;
         Same s = new Same(e);
         if (OBJECTS.add(s)) OLD.add(s);
@@ -140,6 +142,7 @@ public final class Nonbeing {
     }
 
     public static void id(UUID u) {
+        if (!Origin.calledByUs()) return;
         if (u == null) return;
         if (IDS.add(u)) OLD_IDS.add(u);
         for (UUID x; IDS.size() > REMEMBER && (x = OLD_IDS.poll()) != null; ) IDS.remove(x);

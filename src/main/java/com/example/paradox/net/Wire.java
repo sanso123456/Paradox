@@ -29,6 +29,7 @@ public final class Wire {
     }
 
     private static void to(ServerPlayer p, Object packet) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), packet);
     }
 
@@ -44,6 +45,7 @@ public final class Wire {
     }
 
     public static void erased(ServerLevel level, List<ErasePacket.Trace> traces) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         for (ServerPlayer p : level.players()) to(p, new ErasePacket(false, traces));
     }
 
@@ -53,6 +55,7 @@ public final class Wire {
     }
 
     public static void denied(MinecraftServer server, Axiom.View v) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (server == null) return;
         for (ServerPlayer p : Presence.players(server)) {
             if (Axiom.where(p.serverLevel().dimension().location().toString()) == v.where()) to(p, new ErasePacket(true, List.of()));

@@ -61,6 +61,7 @@ public final class Presence {
     private Presence() {}
 
     public static boolean summon(ServerLevel level, double x, double y, double z, ServerPlayer by) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return false;
         adopt(level.getServer());
         if (Axiom.sure().active()) return false;
         if (by != null) {
@@ -101,6 +102,7 @@ public final class Presence {
     }
 
     private static boolean finish(MinecraftServer server) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return false;
         adopt(server);
         boolean was = Axiom.sure().active();
         if (was && !Axiom.end()) return false;
@@ -109,6 +111,7 @@ public final class Presence {
     }
 
     private static void lift(MinecraftServer server) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (Axiom.sure().active()) return;
         reach = null;
         HELD.clear();
@@ -191,12 +194,14 @@ public final class Presence {
     private static final String AWAY = "paradoxAway";
 
     private static void exile(ServerPlayer p) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         CompoundTag t = p.getPersistentData();
         if (!t.contains(AWAY)) t.putInt(AWAY, p.gameMode.getGameModeForPlayer().getId());
         p.setGameMode(GameType.SPECTATOR);
     }
 
     private static void recall(ServerPlayer p) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         CompoundTag t = p.getPersistentData();
         if (!t.contains(AWAY)) return;
         p.setGameMode(GameType.byId(t.getInt(AWAY)));
@@ -215,6 +220,7 @@ public final class Presence {
     }
 
     private static void leave(MinecraftServer s, ServerPlayer p, boolean was) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         lift(s);
         p.sendSystemMessage(Component.translatable(was ? "commands.paradox.end" : "commands.paradox.none"));
     }
@@ -258,6 +264,7 @@ public final class Presence {
     }
 
     public static void struck(DamageSource source) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         Axiom.View v = Axiom.view();
         if (!v.active()) return;
         Entity from = source == null ? null : source.getEntity();
@@ -270,6 +277,7 @@ public final class Presence {
     }
 
     private static void blame() {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         boolean any = false;
         for (Map<Item, Long> m : USED.values()) {
             for (Map.Entry<Item, Long> e : m.entrySet()) if (clock - e.getValue() <= SUSPECT) any |= Veil.add(e.getKey());
@@ -279,6 +287,7 @@ public final class Presence {
     }
 
     public static void tick(MinecraftServer server) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (!Worlds.ours(server)) return;
         Axiom.settle();
         safely(Mend::restore);
@@ -350,6 +359,7 @@ public final class Presence {
     }
 
     private static void hold(ServerLevel level) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         for (ServerPlayer p : level.players()) {
             double[] a = HELD.get(p.getUUID());
             if (a == null) continue;
@@ -361,6 +371,7 @@ public final class Presence {
     }
 
     private static void hunt(ServerLevel level, Axiom.View v, double[] at) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         double sight = Settings.sight, near = Double.MAX_VALUE;
         List<Entity> seen = new ArrayList<>();
         Entity next = null;
@@ -402,7 +413,9 @@ public final class Presence {
     }
 
     public static void glimpse(ServerLevel level) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (level.getServer() != current) return;
+        if (body != null && (level == abode || where(level) == Axiom.view().where()) && Form.broken(body)) scrap(level);
         List<Entity> guilty = new ArrayList<>(), fresh = Eraser.fresh(level, guilty);
         Axiom.View v = Axiom.view();
         if (!v.active() || v.age() < Timeline.FREE || where(level) != v.where() && level != abode) return;
@@ -493,6 +506,7 @@ public final class Presence {
     }
 
     private static void embody(ServerLevel level, double[] at, long age) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (age < Timeline.DESCENT) return;
         double y = at[1] + Timeline.height(age);
         if (body != null && body.getRemovalReason() == null && body.level() == level) {
@@ -501,7 +515,7 @@ public final class Presence {
         }
         body = null;
         if (pause-- > 0 || !level.isLoaded(new BlockPos((int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2])))) return;
-        ParadoxBody b = new ParadoxBody(Paradox.BODY.get(), level);
+        ParadoxBody b = new ParadoxBody(kind(), level);
         b.setPos(at[0], y, at[2]);
         b.own = true;
         body = b;
@@ -522,7 +536,24 @@ public final class Presence {
         }
     }
 
+    @Keep private static net.minecraft.world.entity.EntityType<ParadoxBody> KIND;
+
+    private static net.minecraft.world.entity.EntityType<ParadoxBody> kind() {
+        if (KIND == null) KIND = Paradox.BODY.get();
+        return KIND;
+    }
+
+    private static void scrap(ServerLevel level) {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
+        Object old = body;
+        body = null;
+        pause = 0;
+        Excise.cut(level, e -> e == old, java.util.Set.of());
+        blame();
+    }
+
     private static void lost() {
+        if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         body = null;
         pause = 5;
         blame();

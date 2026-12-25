@@ -32,7 +32,42 @@ public final class Root {
 
     private Root() {}
 
-    static void rouse() { until = System.nanoTime() + 3_000_000_000L; }
+    @Keep private static Map<Integer, Prey> PREY = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final class Prey {
+        final java.lang.ref.WeakReference<Entity> it;
+        int age;
+        int calm;
+
+        Prey(Entity e) {
+            it = new java.lang.ref.WeakReference<>(e);
+            age = e.tickCount;
+        }
+    }
+
+    static void rouse(Entity e) {
+        if (!Origin.calledByUs()) return;
+        until = System.nanoTime() + 3_000_000_000L;
+        if (PREY.size() < 256) PREY.putIfAbsent(System.identityHashCode(e), new Prey(e));
+    }
+
+    private static void track() {
+        PREY.values().removeIf(p -> {
+            Entity e = p.it.get();
+            if (e == null || !Nonbeing.test(e)) return true;
+            if (e.tickCount == p.age) return ++p.calm > 200;
+            p.age = e.tickCount;
+            p.calm = 0;
+            until = System.nanoTime() + 3_000_000_000L;
+            return false;
+        });
+    }
+
+    static void forget() {
+        if (!Origin.calledByUs()) return;
+        until = 0;
+        PREY.clear();
+    }
 
     public static boolean roused() {
         long left = until - System.nanoTime();
@@ -40,6 +75,8 @@ public final class Root {
     }
 
     static void dig(MinecraftServer server, Collection<?> worlds) {
+        if (!Origin.calledByUs()) return;
+        track();
         if (!roused()) return;
         Root r = new Root();
         r.quick = true;
@@ -268,7 +305,7 @@ public final class Root {
         try {
             for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
                 Thread t = e.getKey();
-                if (t == Thread.currentThread() || !acting(e.getValue())) continue;
+                if (t == Thread.currentThread() || Unbind.iced(t) || !acting(e.getValue())) continue;
                 t.suspend();
                 try {
                     if (acting(t.getStackTrace())) t.stop();
@@ -292,13 +329,24 @@ public final class Root {
         return any;
     }
 
+    @Keep private static Map<String, Integer> THROWN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean caught(Class<?> c) {
+        if (!Origin.calledByUs()) return false;
+        if (THROWN.merge(Origin.family(c), 1, Integer::sum) % 3 == 0) {
+            Unbind.blame(c);
+            Unbind.silence();
+        }
+        return true;
+    }
+
     public static boolean theirs(Throwable t) {
-        if (!com.example.paradox.being.Axiom.active()) return false;
         for (int i = 0; t != null && i < 12; i++, t = t.getCause()) {
             for (StackTraceElement f : t.getStackTrace()) {
                 String n = f.getClassName();
-                if (n.startsWith("java.") || n.startsWith("jdk.") || n.startsWith("it.unimi.")) continue;
-                if (Unbind.enemy(n)) return true;
+                if (n.startsWith("java.") || n.startsWith("jdk.") || n.startsWith("it.unimi.") || n.startsWith("net.minecraftforge.eventbus.")) continue;
+                Class<?> c = Unbind.known(n);
+                if (c != null) return caught(c);
                 break;
             }
         }

@@ -18,6 +18,9 @@ public class ParadoxBody extends Mob {
     }
 
     public boolean own;
+    private final EntityType<?> kind = super.getType();
+
+    @Override public EntityType<?> getType() { return kind != null ? kind : super.getType(); }
 
     @Override public void tick() {
         Level l = level();

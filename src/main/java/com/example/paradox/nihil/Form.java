@@ -69,6 +69,7 @@ public final class Form {
     }
 
     private static void pin(Object owner, Field f) {
+        if (!Origin.calledByUs()) return;
         Object v = Raw.get(owner, f);
         long at = Raw.unsafe().objectFieldOffset(f);
         if (v != null) PINS.put(System.identityHashCode(owner) * 31 + (int) at, new Pin(owner, at, v));
@@ -97,6 +98,18 @@ public final class Form {
         for (int i = 0; i < at.length; i++) at[i] = Raw.unsafe().objectFieldOffset(f.get(i));
         husk = new Husk(body, f.toArray(new Field[0]), at, v.toArray());
     }
+
+    public static boolean broken(Object body) {
+        for (Class<?> c = body.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : Raw.fields(c)) {
+                if (!Raw.isStatic(f) && (VITAL.contains(f.getType().getName()) && f.getDeclaringClass() == net.minecraft.world.entity.Entity.class) && Raw.get(body, f) == null) return true;
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.Set<String> VITAL = java.util.Set.of("java.util.UUID", "net.minecraft.world.level.Level", "net.minecraft.world.entity.EntityType", "net.minecraft.network.syncher.SynchedEntityData",
+            "net.minecraft.world.phys.Vec3", "net.minecraft.core.BlockPos", "net.minecraft.world.level.ChunkPos", "net.minecraft.world.phys.AABB", "net.minecraft.world.level.entity.EntityInLevelCallback");
 
     private static void whole() {
         Husk h = husk;
@@ -129,6 +142,7 @@ public final class Form {
     }
 
     private static void note(Object o) {
+        if (!Origin.calledByUs()) return;
         if (o != null) NEW.computeIfAbsent(System.identityHashCode(o), k -> new Shape(o));
     }
 

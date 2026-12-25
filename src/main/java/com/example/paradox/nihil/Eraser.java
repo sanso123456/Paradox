@@ -54,6 +54,7 @@ public final class Eraser {
     private Eraser() {}
 
     public static void erase(ServerLevel level, Collection<Entity> who) {
+        if (!Origin.calledByUs()) return;
         Set<Entity> exact = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Entity e : who) if (!Nonbeing.exempt(e)) exact.add(e);
         if (exact.isEmpty()) return;
@@ -69,6 +70,7 @@ public final class Eraser {
             boolean vanilla = Nonbeing.vanilla(e.getClass());
             if (vanilla) farewell(level, e);
             else if (!(e instanceof PartEntity)) {
+                Unbind.met(e.getClass());
                 try {
                     noted(e);
                 } catch (Throwable t) {
@@ -88,7 +90,7 @@ public final class Eraser {
             UUID id = Nonbeing.id(e);
             boolean person = false;
             for (ServerPlayer p : players) {
-                person |= p.getUUID().equals(id);
+                person |= id != null && id.equals(p.getUUID());
                 if (Raw.get(p, VEHICLE) == e) {
                     try {
                         p.stopRiding();
@@ -119,6 +121,7 @@ public final class Eraser {
     }
 
     private static void unlist(ServerLevel level, Entity e) {
+        if (!Origin.calledByUs()) return;
         Object list = level.getServer().getPlayerList();
         for (Class<?> c = list.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : Raw.fields(c)) {
@@ -184,6 +187,7 @@ public final class Eraser {
     }
 
     private static void noted(Entity e) {
+        if (!Origin.calledByUs()) return;
         if (Nonbeing.test(e) || INVITED.remove(System.identityHashCode(e))) return;
         int[] l = LATELY.get(e.getClass()), f = RETURNS.get(Origin.family(e.getClass()));
         boolean kin = l == null && (e.getClass().isHidden() || e.getClass().getClassLoader() != null && Origin.foreign(e.getClass().getClassLoader().getClass()));
@@ -192,6 +196,7 @@ public final class Eraser {
     }
 
     private static void farewell(ServerLevel level, Entity e) {
+        if (!Origin.calledByUs()) return;
         try {
             if (e instanceof EnderDragon d && Raw.get(level, FIGHT) instanceof EndDragonFight fight) fight.setDragonKilled(d);
             e.ejectPassengers();
@@ -209,6 +214,7 @@ public final class Eraser {
     }
 
     private static void unmount(Entity e) {
+        if (!Origin.calledByUs()) return;
         for (Entity r : riders(e)) if (Raw.get(r, VEHICLE) == e) Raw.put(r, VEHICLE, null);
         Raw.put(e, RIDERS, com.google.common.collect.ImmutableList.of());
         if (Raw.get(e, VEHICLE) instanceof Entity v) dismount(v, e);
@@ -216,11 +222,13 @@ public final class Eraser {
     }
 
     public static void dismount(Entity from, Entity e) {
+        if (!Origin.calledByUs()) return;
         List<Entity> rest = riders(from);
         if (rest.removeIf(x -> x == e)) Raw.put(from, RIDERS, com.google.common.collect.ImmutableList.copyOf(rest));
     }
 
     private static void untie(Entity e) {
+        if (!Origin.calledByUs()) return;
         unmount(e);
         Raw.put(e, CALLBACK, EntityInLevelCallback.NULL);
         Raw.put(e, REMOVED, Entity.RemovalReason.DISCARDED);
@@ -264,6 +272,7 @@ public final class Eraser {
     private static volatile boolean watching;
 
     public static void accuse(Object whom, net.minecraft.world.damagesource.DamageSource by) {
+        if (!Origin.calledByUs()) return;
         for (Entity e : new Entity[]{by.getEntity(), by.getDirectEntity()}) {
             if (e == null || e == whom || !Origin.foreign(e.getClass()) || Nonbeing.exempt(e) || Nonbeing.test(e)) continue;
             if (Raw.get(e, HOME) instanceof ServerLevel && ACCUSED.size() < 1024) ACCUSED.add(e);
@@ -291,6 +300,7 @@ public final class Eraser {
     }
 
     public static void back(Entity e) {
+        if (!Origin.calledByUs()) return;
         if (!Origin.foreign(e.getClass())) return;
         int[] l = LATELY.computeIfAbsent(e.getClass(), k -> new int[2]);
         l[0] = clock;
@@ -307,7 +317,7 @@ public final class Eraser {
             Nonbeing.family(e.getClass());
             Unbind.blame(e.getClass());
             int n = Unbind.silence();
-            System.out.println("[Paradox] " + Origin.family(e.getClass()) + " would not stop; refused as a whole, " + n + " listener(s) silenced");
+            Voice.say("[Paradox] " + Origin.family(e.getClass()) + " would not stop; refused as a whole, " + n + " listener(s) silenced");
         }
     }
 
@@ -319,6 +329,7 @@ public final class Eraser {
     }
 
     public static void tick(MinecraftServer server, boolean active, boolean plain, long age) {
+        if (!Origin.calledByUs()) return;
         clock++;
         watching = active;
         if (!active) {
@@ -353,7 +364,7 @@ public final class Eraser {
         living = known;
         if (!now && !(plain && full)) return;
         Unbind u = Unbind.run(now ? 40 : 10, plain, known, saved, holders);
-        if (!u.found.isEmpty()) System.out.println("[Paradox] " + u.found.size() + " being(s) that were not entities are gone");
+        if (!u.found.isEmpty()) Voice.say("[Paradox] " + u.found.size() + " being(s) that were not entities are gone");
     }
 
     public static boolean spared(Entity e) {
