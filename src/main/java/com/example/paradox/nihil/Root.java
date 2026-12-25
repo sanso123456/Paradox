@@ -162,6 +162,11 @@ public final class Root {
 
     private void look(Object o, int depth) {
         if (barren(o) || depth > 1 && o instanceof Entity && !(o instanceof ServerPlayer)) return;
+        if ((o instanceof java.util.concurrent.ExecutorService || o instanceof java.util.Timer) && !Unbind.shared(o) && tied(o, 0)) {
+            Object dead = o;
+            cut(() -> Unbind.still(dead));
+            return;
+        }
         if (o instanceof Object[] a) {
             if (a.length > MANY * 4) return;
             for (int i = 0; i < a.length; i++) {
@@ -220,7 +225,7 @@ public final class Root {
         if (o instanceof Reference<?> r) o = r.get();
         if (o instanceof AtomicReference<?> r) o = r.get();
         if (o instanceof java.util.Optional<?> r) o = r.orElse(null);
-        if (o == null || depth > 6) return false;
+        if (o == null || depth > 12) return false;
         if (o instanceof Entity e) return Origin.foreign(e.getClass()) && !Nonbeing.exempt(e) && Nonbeing.test(e);
         if (barren(o)) return false;
         Boolean before = known.get(o);
@@ -229,9 +234,9 @@ public final class Root {
         boolean yes = false;
         if (o instanceof Object[] a) {
             for (int i = 0; i < a.length && i < 256 && !yes; i++) yes = tied(a[i], depth + 1);
-        } else if (Origin.foreign(o.getClass()) || o.getClass().isHidden() || o.getClass().getName().startsWith("java.util.concurrent.") && !(o instanceof java.util.concurrent.Executor)) {
+        } else if (Origin.foreign(o.getClass()) || o.getClass().isHidden() || o.getClass().getName().startsWith("java.util.concurrent.") || o instanceof java.util.Timer || o instanceof java.util.TimerTask || o.getClass().getName().equals("java.util.TaskQueue")) {
             for (Class<?> c = o.getClass(); c != null && c != Object.class && !yes; c = c.getSuperclass()) {
-                if (!Origin.foreign(c) && !c.isHidden() && !c.getName().startsWith("java.util.concurrent.")) break;
+                if (!Origin.foreign(c) && !c.isHidden() && !c.getName().startsWith("java.util.concurrent.") && !c.getName().startsWith("java.util.")) break;
                 for (Field f : Raw.fields(c)) {
                     if (yes || Raw.isStatic(f) || f.getType().isPrimitive()) continue;
                     yes = tied(Raw.get(o, f), depth + 1);

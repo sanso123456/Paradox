@@ -337,7 +337,7 @@ public final class Eraser {
             return;
         }
         Unbind.tasks(server);
-        if (age % 3 == 0) Root.dig(server, Worlds.of(server));
+        if (age % 3 == 0 || Root.roused()) Root.dig(server, Worlds.of(server));
         clock = Math.max(clock, (int) age);
         if (age % 5 != 0) return;
         boolean now = unbind, full = age % 10 == 0;

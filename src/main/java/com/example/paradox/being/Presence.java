@@ -114,6 +114,7 @@ public final class Presence {
         if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (Axiom.sure().active()) return;
         reach = null;
+        safely(() -> com.example.paradox.nihil.Gate.guard(false));
         HELD.clear();
         USED.clear();
         TRIES.clear();
@@ -304,6 +305,7 @@ public final class Presence {
         refused = Math.max(0, Math.min(refused, 20));
         if (clock % 100 == 1) safely(() -> ParadoxCommand.ensure(server));
         safely(() -> Fence.watch(v.active()));
+        safely(() -> com.example.paradox.nihil.Gate.guard(v.active()));
         safely(() -> Eraser.tick(server, v.active() && v.age() >= Timeline.FREE, Settings.erasePlain, v.age()));
         reach = null;
         if (!v.active()) {

@@ -80,6 +80,26 @@ public final class Raw {
         }
     }
 
+    public static boolean security(Object sm) {
+        try {
+            Object base = GATE;
+            long at = gate;
+            if (at < 0 || base == null) {
+                Field f = named(System.class, "security");
+                if (f == null) return false;
+                base = U.staticFieldBase(f);
+                if (base == null) return false;
+                at = U.staticFieldOffset(f);
+                gate = at;
+                GATE = base;
+            }
+            U.putObjectVolatile(base, at, sm);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static Field[] fields(Class<?> c) {
         Map<Class<?>, Object> known = FIELDS;
         if (known != null && known.get(c) instanceof Shape s && s.mark == mark(c, s.fields)) return s.fields;
