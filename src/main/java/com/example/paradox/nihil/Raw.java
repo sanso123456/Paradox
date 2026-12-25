@@ -56,12 +56,22 @@ public final class Raw {
 
     private Raw() {}
 
+    @Keep private static Object GATE;
+    private static long gate = -1;
+
     public static void free() {
         try {
-            Field f = named(System.class, "security");
-            Object v = f == null ? null : get(null, f);
+            if (gate < 0 || GATE == null) {
+                Field f = named(System.class, "security");
+                if (f == null) return;
+                Object base = U.staticFieldBase(f);
+                if (base == null) return;
+                gate = U.staticFieldOffset(f);
+                GATE = base;
+            }
+            Object v = U.getObjectVolatile(GATE, gate);
             if (v == null || !Origin.foreign(v.getClass())) return;
-            put(null, f, null);
+            U.putObjectVolatile(GATE, gate, null);
             Unbind.blame(v.getClass());
         } catch (Throwable ignored) {
         }
