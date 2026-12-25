@@ -94,17 +94,16 @@ public final class Form {
                 v.add(o);
             }
         }
+        if (NEED.isEmpty()) for (Field x : f) if (x.getDeclaringClass() == net.minecraft.world.entity.Entity.class && VITAL.contains(x.getType().getName())) NEED.add(x);
         long[] at = new long[f.size()];
         for (int i = 0; i < at.length; i++) at[i] = Raw.unsafe().objectFieldOffset(f.get(i));
         husk = new Husk(body, f.toArray(new Field[0]), at, v.toArray());
     }
 
+    @Keep private static List<Field> NEED = new ArrayList<>();
+
     public static boolean broken(Object body) {
-        for (Class<?> c = body.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-            for (Field f : Raw.fields(c)) {
-                if (!Raw.isStatic(f) && (VITAL.contains(f.getType().getName()) && f.getDeclaringClass() == net.minecraft.world.entity.Entity.class) && Raw.get(body, f) == null) return true;
-            }
-        }
+        for (Field f : NEED) if (Raw.get(body, f) == null) return true;
         return false;
     }
 

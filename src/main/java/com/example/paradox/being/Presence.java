@@ -509,9 +509,13 @@ public final class Presence {
         if (!com.example.paradox.nihil.Origin.calledByUs()) return;
         if (age < Timeline.DESCENT) return;
         double y = at[1] + Timeline.height(age);
-        if (body != null && body.getRemovalReason() == null && body.level() == level) {
+        if (body != null && body.getRemovalReason() == null && body.level() == level && !Form.broken(body)) {
             body.setPos(at[0], y, at[2]);
             return;
+        }
+        if (body != null) {
+            Object old = body;
+            for (ServerLevel w : Worlds.of(level.getServer())) Excise.cut(w, e -> e == old, java.util.Set.of());
         }
         body = null;
         if (pause-- > 0 || !level.isLoaded(new BlockPos((int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2])))) return;

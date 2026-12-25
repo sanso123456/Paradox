@@ -481,7 +481,6 @@ public final class Fence {
     }
 
     private static void remember() {
-        if (!Origin.calledByUs()) return;
         Vault v = book == null ? null : KEPT.get(book);
         if (v == null) return;
         byte[] b;
@@ -496,7 +495,6 @@ public final class Fence {
     }
 
     private static void write() {
-        if (!Origin.calledByUs()) return;
         if (book != null) put(book, String.join("\n", SEALED).getBytes(StandardCharsets.UTF_8));
     }
 

@@ -51,6 +51,8 @@ public class ParadoxBody extends Mob {
     @Override public boolean shouldBeSaved() { return false; }
 
     @Override public void remove(RemovalReason reason) {
+        Level l = level();
+        if (l != null && l.getServer() != null && !l.getServer().isSameThread()) return;
         if (Presence.lets(this, reason)) super.remove(reason);
     }
 }
