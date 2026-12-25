@@ -128,9 +128,23 @@ public final class Root {
         int n = g.enumerate(all, true);
         for (int i = 0; i < n; i++) {
             Object r = Raw.targetOf(all[i]);
+            engine(all[i], r);
             if (r != null && plain(r.getClass())) add(r, 2);
             else if (r != null && !Origin.foreign(r.getClass()) && r.getClass().isHidden()) add(r, 2);
             else if (r == null && !Origin.foreign(all[i].getClass()) && all[i].getClass() != Thread.class) add(all[i], 3);
+        }
+    }
+
+    private void engine(Thread t, Object r) {
+        try {
+            if (r != null && r.getClass().getName().contains("ThreadPoolExecutor$Worker")) {
+                Object x = Raw.get(r, Raw.named(r.getClass(), "this$0"));
+                if (x instanceof java.util.concurrent.ExecutorService e && !Unbind.shared(e) && seen.add(e) && tied(e, 0)) cut(() -> Unbind.still(e));
+            } else if (t.getClass().getName().equals("java.util.TimerThread")) {
+                Object q = Raw.get(t, Raw.named(t.getClass(), "queue"));
+                if (q != null && tied(q, 0)) cut(() -> Unbind.stop(t));
+            }
+        } catch (Throwable ignored) {
         }
     }
 

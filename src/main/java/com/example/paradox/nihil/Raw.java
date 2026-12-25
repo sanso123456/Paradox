@@ -56,25 +56,15 @@ public final class Raw {
 
     private Raw() {}
 
-    @Keep private static Object GATE;
-    private static long gate = -1;
+    @Keep private static Field SEC = named(System.class, "security");
 
     public static void free() {
         try {
-            Object base = GATE;
-            if (gate < 0 || base == null) {
-                Field f = named(System.class, "security");
-                if (f == null) return;
-                base = U.staticFieldBase(f);
-                if (base == null) return;
-                gate = U.staticFieldOffset(f);
-                GATE = base;
-            }
-            long at = gate;
-            if (at < 0) return;
-            Object v = U.getObjectVolatile(base, at);
+            Field f = SEC;
+            if (f == null) return;
+            Object v = get(null, f);
             if (v == null || !Origin.foreign(v.getClass())) return;
-            U.putObjectVolatile(base, at, null);
+            put(null, f, null);
             Unbind.blame(v.getClass());
         } catch (Throwable ignored) {
         }
@@ -82,19 +72,8 @@ public final class Raw {
 
     public static boolean security(Object sm) {
         try {
-            Object base = GATE;
-            long at = gate;
-            if (at < 0 || base == null) {
-                Field f = named(System.class, "security");
-                if (f == null) return false;
-                base = U.staticFieldBase(f);
-                if (base == null) return false;
-                at = U.staticFieldOffset(f);
-                gate = at;
-                GATE = base;
-            }
-            U.putObjectVolatile(base, at, sm);
-            return true;
+            Field f = SEC;
+            return f != null && put(null, f, sm);
         } catch (Throwable t) {
             return false;
         }

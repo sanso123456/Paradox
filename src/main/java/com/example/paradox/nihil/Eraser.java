@@ -260,7 +260,10 @@ public final class Eraser {
         if (watching && FRESH.size() < 4096) FRESH.add(e);
         if (!Origin.foreign(e.getClass()) || !(e instanceof LivingEntity)) return false;
         int[] l = LATELY.get(e.getClass());
-        if (l == null || clock - l[0] > (boss(e) && Origin.foreignCall() ? GRUDGE : RECENT)) return false;
+        if (l == null || clock - l[0] > (boss(e) && Origin.foreignCall() ? GRUDGE : RECENT)) {
+            if (Root.roused()) LATELY.computeIfAbsent(e.getClass(), k -> new int[2])[0] = clock;
+            return false;
+        }
         if (kept || invited()) {
             INVITED.add(System.identityHashCode(e));
             return false;
