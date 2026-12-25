@@ -307,6 +307,9 @@ public final class Presence {
         safely(() -> Fence.watch(v.active()));
         safely(() -> com.example.paradox.nihil.Gate.guard(v.active()));
         safely(() -> Eraser.tick(server, v.active() && v.age() >= Timeline.FREE, Settings.erasePlain, v.age()));
+        if (v.active()) {
+            if (clock % 40 == 7) safely(com.example.paradox.guard.Watch::arm);
+        } else safely(com.example.paradox.guard.Watch::release);
         reach = null;
         if (!v.active()) {
             if (clock % 20 == 0) for (ServerPlayer p : players(server)) recall(p);

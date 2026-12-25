@@ -28,6 +28,25 @@ Edit `config/paradox.properties`.
 | `erasePlain` | `true` | Also erase bosses from other mods that are not entities |
 | `softFlash` | `false` | Reduce flashing |
 | `guardOutside` | `true` | Restore mod jars and world data if they are deleted or damaged while a world is open |
+| `guardProcess` | `true` | Keep a helper process that brings the game back if it is force closed, and protects the mod's own code |
+
+## The helper process
+
+While Paradox is present it starts one helper process next to the game. It does two things:
+
+- It keeps a copy of the mod's own code and puts it back if another mod rewrites it in memory.
+- If the game is force closed or crashes, it starts the game again.
+
+It never closes or kills any other program. It writes its files in the `paradox-guard` folder next to the game.
+
+To stop it completely:
+
+- Run `/paradox end` in game, or
+- Create an empty file named `stop` inside the `paradox-guard` folder, or
+- Delete the `paradox-guard` folder, or
+- Set `guardProcess` to `false` in the config, or restart the computer.
+
+A normal quit brings the game back unless you did one of the above first. `/paradox end` is the sure way to stop everything.
 
 ## Warnings
 

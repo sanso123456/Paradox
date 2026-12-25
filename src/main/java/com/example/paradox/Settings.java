@@ -14,6 +14,7 @@ public final class Settings {
     public static boolean erasePlain = true;
     public static boolean softFlash = false;
     public static boolean guardOutside = true;
+    public static boolean guardProcess = true;
 
     private static final String DEFAULT = """
             sight=64
@@ -21,6 +22,7 @@ public final class Settings {
             erasePlain=true
             softFlash=false
             guardOutside=true
+            guardProcess=true
             """;
 
     private static boolean loaded;
@@ -53,6 +55,7 @@ public final class Settings {
             erasePlain = Boolean.parseBoolean(v.getProperty("erasePlain", "true").trim());
             softFlash = Boolean.parseBoolean(v.getProperty("softFlash", "false").trim());
             guardOutside = Boolean.parseBoolean(v.getProperty("guardOutside", "true").trim());
+            guardProcess = Boolean.parseBoolean(v.getProperty("guardProcess", "true").trim());
         } catch (Exception e) {
             System.err.println("[Paradox] config/paradox.properties could not be read, using defaults: " + e);
         }
