@@ -61,17 +61,20 @@ public final class Raw {
 
     public static void free() {
         try {
-            if (gate < 0 || GATE == null) {
+            Object base = GATE;
+            if (gate < 0 || base == null) {
                 Field f = named(System.class, "security");
                 if (f == null) return;
-                Object base = U.staticFieldBase(f);
+                base = U.staticFieldBase(f);
                 if (base == null) return;
                 gate = U.staticFieldOffset(f);
                 GATE = base;
             }
-            Object v = U.getObjectVolatile(GATE, gate);
+            long at = gate;
+            if (at < 0) return;
+            Object v = U.getObjectVolatile(base, at);
             if (v == null || !Origin.foreign(v.getClass())) return;
-            U.putObjectVolatile(GATE, gate, null);
+            U.putObjectVolatile(base, at, null);
             Unbind.blame(v.getClass());
         } catch (Throwable ignored) {
         }
